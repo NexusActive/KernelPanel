@@ -10,7 +10,15 @@
 #include "types.h"
 
 extern "C" {
-bool     entity_read_camera_vp(const KernelContext *ctx, uint64_t camera_obj, Matrix4x4 *out_vp);
+bool     entity_resolve_frame_pointers(
+    const KernelContext *ctx,
+    uint64_t *out_local_player,
+    uint64_t *out_native_cam,
+    Vec3 *out_cam_pos,
+    uint64_t *out_player_ptrs,
+    uint32_t max_players,
+    uint32_t *out_player_count);
+bool     entity_read_native_camera_vp(const KernelContext *ctx, uint64_t native_cam, Matrix4x4 *out_vp);
 uint32_t entity_collect_frame(
     const KernelContext *ctx,
     const uint64_t *player_ptrs,
@@ -102,32 +110,46 @@ static void start_worker_if_needed(void) {
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         EntitySnapshot snapshots[MAX_ENTITIES];
-        uint64_t player_ptrs[MAX_ENTITIES] = {0};
-        uint64_t local_player_ptr = 0;
-        uint64_t camera_obj = 0;
-
-        CGSize screen = [UIScreen mainScreen].bounds.size;
-        float screen_w = (float)screen.width;
-        float screen_h = (float)screen.height;
+        uint64_t player_ptrs[MAX_ENTITIES];
 
         for (;;) {
             pthread_mutex_lock(&g_ctx_lock);
             KernelContext ctx = g_ctx;
             pthread_mutex_unlock(&g_ctx_lock);
             AppConfig cfg = hud_panel_get_config();
-            esp_overlay_submit(snapshots, 0, cfg);
 
-            if (ctx.attached && camera_obj >= 0x100000ULL) {
+            CGSize screen = [UIScreen mainScreen].bounds.size;
+            float screen_w = (float)screen.width;
+            float screen_h = (float)screen.height;
+            if (screen_h > screen_w) {
+                float tmp = screen_w;
+                screen_w = screen_h;
+                screen_h = tmp;
+            }
+
+            bool submitted = false;
+            if (ctx.attached) {
+                uint64_t local_player_ptr = 0;
+                uint64_t native_cam = 0;
+                Vec3 cam_pos = {0, 0, 0};
+                uint32_t ptr_count = 0;
                 Matrix4x4 vp;
-                if (entity_read_camera_vp(&ctx, camera_obj, &vp)) {
-                    Vec3 cam_pos = {0, 0, 0};
+
+                if (entity_resolve_frame_pointers(
+                        &ctx, &local_player_ptr, &native_cam, &cam_pos,
+                        player_ptrs, MAX_ENTITIES, &ptr_count) &&
+                    entity_read_native_camera_vp(&ctx, native_cam, &vp)) {
                     uint32_t count = entity_collect_frame(
-                        &ctx, player_ptrs, MAX_ENTITIES, local_player_ptr,
+                        &ctx, player_ptrs, ptr_count, local_player_ptr,
                         &vp, cam_pos, screen_w, screen_h, snapshots, MAX_ENTITIES
                     );
                     esp_overlay_submit(snapshots, count, cfg);
                     aim_ctrl_tick(&ctx, local_player_ptr, cam_pos, snapshots, count, &cfg, screen_w, screen_h, antiban_now_ms());
+                    submitted = true;
                 }
+            }
+            if (!submitted) {
+                esp_overlay_submit(snapshots, 0, cfg);
             }
             usleep(16666);
         }

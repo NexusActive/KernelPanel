@@ -1,4 +1,4 @@
-// src/entity_loop.c — Reads COW.GamePlay.Player coordinates & camera matrix via kernel memory
+// src/entity_loop.c — Reads COW.GamePlay.Player coordinates, HP, & camera matrix via kernel memory
 #include "kernel_mem.h"
 #include "offsets.h"
 #include "types.h"
@@ -9,17 +9,193 @@ extern bool      math_world_to_screen(const Matrix4x4 *vp, Vec3 world_pos, float
 extern float     math_vec3_dist(Vec3 a, Vec3 b);
 extern Matrix4x4 math_mul_mat4(const Matrix4x4 *a, const Matrix4x4 *b);
 
-static bool read_transform_pos(const KernelContext *ctx, uint64_t transform_obj, Vec3 *out_pos) {
-    if (transform_obj < 0x100000ULL || !out_pos) return false;
-    uint64_t internal_tf = kmem_read_u64(ctx, transform_obj + OFF_UNITY_TF_INTERNAL_PTR);
-    if (internal_tf < 0x100000ULL) return false;
-    return kmem_read(ctx, internal_tf + OFF_UNITY_TF_WORLD_POS, out_pos, sizeof(Vec3));
+typedef struct {
+    float tx, ty, tz, tw;
+    float qx, qy, qz, qw;
+    float sx, sy, sz, sw;
+} UnityTrsX;
+
+static Vec3 rotate_vec3_by_quat(float qx, float qy, float qz, float qw, Vec3 v) {
+    float tx = 2.0f * (qy * v.z - qz * v.y);
+    float ty = 2.0f * (qz * v.x - qx * v.z);
+    float tz = 2.0f * (qx * v.y - qy * v.x);
+
+    Vec3 out;
+    out.x = v.x + qw * tx + (qy * tz - qz * ty);
+    out.y = v.y + qw * ty + (qz * tx - qx * tz);
+    out.z = v.z + qw * tz + (qx * ty - qy * tx);
+    return out;
 }
 
-bool entity_read_camera_vp(const KernelContext *ctx, uint64_t camera_obj, Matrix4x4 *out_vp) {
-    if (camera_obj < 0x100000ULL || !out_vp) return false;
-    uint64_t native_cam = kmem_read_u64(ctx, camera_obj + OFF_UNITY_CAMERA_NATIVE_PTR);
-    if (native_cam < 0x100000ULL) return false;
+static bool read_transform_pos(const KernelContext *ctx, uint64_t transform_obj, Vec3 *out_pos) {
+    if (transform_obj < 0x100000ULL || !out_pos) return false;
+    uint64_t tf_native = kmem_read_u64(ctx, transform_obj + OFF_UNITY_TF_INTERNAL_PTR);
+    if (tf_native < 0x100000ULL) return false;
+
+    uint64_t hierarchy = kmem_read_u64(ctx, tf_native + OFF_UNITY_TF_HIERARCHY);
+    int32_t  index     = (int32_t)kmem_read_u32(ctx, tf_native + OFF_UNITY_TF_INDEX);
+    if (hierarchy < 0x100000ULL || index < 0 || index > 65536) return false;
+
+    uint64_t local_tfs = kmem_read_u64(ctx, hierarchy + OFF_UNITY_HIER_LOCAL_TFS);
+    uint64_t parents   = kmem_read_u64(ctx, hierarchy + OFF_UNITY_HIER_PARENTS);
+    if (local_tfs < 0x100000ULL || parents < 0x100000ULL) return false;
+
+    UnityTrsX trs;
+    if (!kmem_read(ctx, local_tfs + (uint64_t)index * UNITY_TRSX_STRIDE, &trs, sizeof(trs))) {
+        return false;
+    }
+
+    Vec3 pos = { trs.tx, trs.ty, trs.tz };
+    int32_t cur = index;
+    for (int hop = 0; hop < 64; hop++) {
+        int32_t parent = -1;
+        if (!kmem_read(ctx, parents + (uint64_t)cur * sizeof(int32_t), &parent, sizeof(parent))) {
+            break;
+        }
+        if (parent < 0 || parent > 65536 || parent == cur) {
+            break;
+        }
+        UnityTrsX p_trs;
+        if (!kmem_read(ctx, local_tfs + (uint64_t)parent * UNITY_TRSX_STRIDE, &p_trs, sizeof(p_trs))) {
+            break;
+        }
+        pos.x *= p_trs.sx;
+        pos.y *= p_trs.sy;
+        pos.z *= p_trs.sz;
+        pos = rotate_vec3_by_quat(p_trs.qx, p_trs.qy, p_trs.qz, p_trs.qw, pos);
+        pos.x += p_trs.tx;
+        pos.y += p_trs.ty;
+        pos.z += p_trs.tz;
+        cur = parent;
+    }
+
+    *out_pos = pos;
+    return true;
+}
+
+static void read_player_hp(const KernelContext *ctx, uint64_t player_ptr, int32_t *out_hp, int32_t *out_max_hp) {
+    *out_hp = 0;
+    *out_max_hp = 0;
+
+    uint64_t pool = kmem_read_u64(ctx, player_ptr + OFF_PLAYER_DATA_POOL);
+    if (pool < 0x100000ULL) return;
+
+    uint64_t datas = kmem_read_u64(ctx, pool + OFF_DATAPOOL_DATAS);
+    if (datas < 0x100000ULL) return;
+
+    uint32_t arr_len = kmem_read_u32(ctx, datas + OFF_ARRAY_LENGTH);
+    if (arr_len < 2 || arr_len > 1024) return;
+
+    uint64_t entries[2] = {0, 0};
+    if (!kmem_read(ctx, datas + OFF_ARRAY_DATA, entries, sizeof(entries))) return;
+
+    for (int idx = 0; idx < 2; idx++) {
+        if (entries[idx] < 0x100000ULL) continue;
+        uint64_t raw = kmem_read_u64(ctx, entries[idx] + OFF_DATAPOOL_ENTRY_VALUE);
+        int32_t val = 0;
+        if (raw >= 0x100000ULL && raw < 0x0000800000000000ULL) {
+            val = (int32_t)kmem_read_u32(ctx, raw);
+        } else {
+            val = (int32_t)(raw & 0xFFFFFFFFULL);
+        }
+        if (idx == 0) *out_hp = val;
+        else          *out_max_hp = val;
+    }
+}
+
+bool entity_resolve_frame_pointers(
+    const KernelContext *ctx,
+    uint64_t *out_local_player,
+    uint64_t *out_native_cam,
+    Vec3 *out_cam_pos,
+    uint64_t *out_player_ptrs,
+    uint32_t max_players,
+    uint32_t *out_player_count
+) {
+    if (!ctx || !ctx->attached || !out_local_player || !out_native_cam || !out_cam_pos || !out_player_ptrs || !out_player_count) {
+        return false;
+    }
+    *out_local_player = 0;
+    *out_native_cam   = 0;
+    *out_player_count = 0;
+
+    uint64_t gf_klass = kmem_read_u64(ctx, ctx->unity_framework_base + RVA_GAMEFACADE_TYPEINFO);
+    if (gf_klass < 0x100000ULL) return false;
+
+    uint64_t gf_static = kmem_read_u64(ctx, gf_klass + OFF_IL2CPP_CLASS_STATIC_FIELDS);
+    if (gf_static < 0x100000ULL) return false;
+
+    uint64_t match_game = kmem_read_u64(ctx, gf_static + OFF_GAMEFACADE_CURRENT_MATCH);
+    if (match_game < 0x100000ULL) {
+        match_game = kmem_read_u64(ctx, gf_static + OFF_GAMEFACADE_CURRENT_GAME);
+    }
+    if (match_game < 0x100000ULL) return false;
+
+    uint64_t match_obj = kmem_read_u64(ctx, match_game + OFF_MATCHGAME_MATCH);
+    if (match_obj < 0x100000ULL) return false;
+
+    uint64_t local_player = kmem_read_u64(ctx, match_obj + OFF_MATCH_LOCAL_PLAYER);
+    if (local_player < 0x100000ULL) return false;
+    *out_local_player = local_player;
+
+    // Resolve MainCamera native pointer from LocalPlayer.MainCameraTransform
+    uint64_t cam_tf = kmem_read_u64(ctx, local_player + OFF_PLAYER_MAIN_CAMERA_TF);
+    if (cam_tf >= 0x100000ULL) {
+        read_transform_pos(ctx, cam_tf, out_cam_pos);
+        uint64_t tf_native = kmem_read_u64(ctx, cam_tf + OFF_UNITY_OBJ_NATIVE_PTR);
+        uint64_t go = (tf_native >= 0x100000ULL) ? kmem_read_u64(ctx, tf_native + OFF_UNITY_COMP_GAMEOBJECT) : 0;
+        if (go >= 0x100000ULL) {
+            uint64_t comp_arr = kmem_read_u64(ctx, go + OFF_UNITY_GO_COMPONENTS);
+            uint32_t comp_cnt = kmem_read_u32(ctx, go + OFF_UNITY_GO_COMPONENT_COUNT);
+            uint32_t cam_base_id = kmem_read_u32(ctx, ctx->unity_framework_base + RVA_UNITY_CAMERA_TYPE + OFF_UNITY_TYPE_BASE_ID);
+            uint32_t cam_range   = kmem_read_u32(ctx, ctx->unity_framework_base + RVA_UNITY_CAMERA_TYPE + OFF_UNITY_TYPE_RANGE);
+            if (comp_arr >= 0x100000ULL && comp_cnt > 0 && comp_cnt <= 64 && cam_range > 0) {
+                for (uint32_t i = 0; i < comp_cnt; i++) {
+                    struct {
+                        int32_t  type_id;
+                        int32_t  pad;
+                        uint64_t comp_ptr;
+                    } entry;
+                    if (!kmem_read(ctx, comp_arr + (uint64_t)i * sizeof(entry), &entry, sizeof(entry))) break;
+                    if ((uint32_t)(entry.type_id - (int32_t)cam_base_id) < cam_range && entry.comp_ptr >= 0x100000ULL) {
+                        *out_native_cam = entry.comp_ptr;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    // Read Match player dictionary (Dictionary<PlayerID, Player>)
+    uint64_t dict = kmem_read_u64(ctx, match_obj + OFF_MATCH_PLAYER_DICT);
+    if (dict < 0x100000ULL) return (*out_native_cam >= 0x100000ULL);
+
+    uint64_t entries = kmem_read_u64(ctx, dict + OFF_DICT_ENTRIES);
+    int32_t  dict_count = (int32_t)kmem_read_u32(ctx, dict + OFF_DICT_COUNT);
+    if (entries < 0x100000ULL || dict_count <= 0) return (*out_native_cam >= 0x100000ULL);
+
+    uint32_t arr_len = kmem_read_u32(ctx, entries + OFF_ARRAY_LENGTH);
+    uint32_t scan_limit = (uint32_t)dict_count;
+    if (arr_len < scan_limit) scan_limit = arr_len;
+    if (scan_limit > 256) scan_limit = 256;
+
+    uint32_t out_i = 0;
+    for (uint32_t i = 0; i < scan_limit && out_i < max_players; i++) {
+        uint64_t entry_addr = entries + OFF_ARRAY_DATA + (uint64_t)i * DICT_ENTRY_STRIDE;
+        int32_t hash_code = (int32_t)kmem_read_u32(ctx, entry_addr + OFF_DICT_ENTRY_HASHCODE);
+        if (hash_code < 0) continue;
+
+        uint64_t player_ptr = kmem_read_u64(ctx, entry_addr + OFF_DICT_ENTRY_VALUE);
+        if (player_ptr >= 0x100000ULL) {
+            out_player_ptrs[out_i++] = player_ptr;
+        }
+    }
+    *out_player_count = out_i;
+    return (*out_native_cam >= 0x100000ULL);
+}
+
+bool entity_read_native_camera_vp(const KernelContext *ctx, uint64_t native_cam, Matrix4x4 *out_vp) {
+    if (native_cam < 0x100000ULL || !out_vp) return false;
 
     Matrix4x4 view_mat, proj_mat;
     if (!kmem_read(ctx, native_cam + OFF_UNITY_CAMERA_VIEW_MATRIX, &view_mat, sizeof(Matrix4x4))) return false;
@@ -27,6 +203,12 @@ bool entity_read_camera_vp(const KernelContext *ctx, uint64_t camera_obj, Matrix
 
     *out_vp = math_mul_mat4(&proj_mat, &view_mat);
     return true;
+}
+
+bool entity_read_camera_vp(const KernelContext *ctx, uint64_t camera_obj, Matrix4x4 *out_vp) {
+    if (camera_obj < 0x100000ULL || !out_vp) return false;
+    uint64_t native_cam = kmem_read_u64(ctx, camera_obj + OFF_UNITY_CAMERA_NATIVE_PTR);
+    return entity_read_native_camera_vp(ctx, native_cam, out_vp);
 }
 
 uint32_t entity_collect_frame(
@@ -70,11 +252,15 @@ uint32_t entity_collect_frame(
         snap.is_bot     = (is_bot != 0);
         if (snap.is_dead) continue;
 
+        read_player_hp(ctx, p, &snap.hp, &snap.max_hp);
+        if (snap.max_hp > 0 && snap.hp <= 0) {
+            snap.is_dead = true;
+            continue;
+        }
+
         uint64_t tf_obj = kmem_read_u64(ctx, p + OFF_PLAYER_TRANSFORM_OBJ);
         if (!read_transform_pos(ctx, tf_obj, &snap.root_pos)) continue;
 
-        // Derive head & hip world coordinates relative to root transform
-        // (1.65m standing head offset, 0.95m hip offset when bone TF is not invoked RPC-side)
         snap.head_pos = snap.root_pos;
         snap.head_pos.y += snap.is_knocked ? 0.55f : 1.62f;
         snap.hip_pos = snap.root_pos;

@@ -16,6 +16,33 @@
 #define RVA_ASM_CSHARP_CODEGEN_MODULE   0x0B136A28ULL
 #define RVA_ASM_CSHARP_METHOD_PTRS      0x0B735240ULL
 
+// IL2CPP TypeInfo & Unity Engine Globals (__DATA)
+#define RVA_GAMEFACADE_TYPEINFO         0x0B9FB3C0ULL
+#define RVA_MATCHGAME_TYPEINFO          0x0B9FFEF0ULL
+#define RVA_UNITY_CAMERA_TYPE           0x0B65D458ULL
+#define RVA_GAME_OBJECT_MANAGER         0x0BFB8C38ULL
+
+// Il2CppClass & Static Fields
+#define OFF_IL2CPP_CLASS_STATIC_FIELDS  0x00B8ULL
+
+// COW.GameFacade Static Fields
+#define OFF_GAMEFACADE_CURRENT_GAME     0x0000ULL
+#define OFF_GAMEFACADE_CURRENT_MATCH    0x0008ULL
+
+// COW.MatchGame & Match (COW.GamePlay.HGLGCJPLLHH)
+#define OFF_MATCHGAME_MATCH             0x0090ULL
+#define OFF_MATCH_LOCAL_PLAYER          0x00D8ULL
+#define OFF_MATCH_PLAYER_DICT           0x0128ULL
+
+// System.Collections.Generic.Dictionary<PlayerID, Player> (Entry stride = 0x28)
+#define OFF_DICT_ENTRIES                0x0018ULL
+#define OFF_DICT_COUNT                  0x0020ULL
+#define OFF_ARRAY_LENGTH                0x0018ULL
+#define OFF_ARRAY_DATA                  0x0020ULL
+#define DICT_ENTRY_STRIDE               0x0028ULL
+#define OFF_DICT_ENTRY_HASHCODE         0x0000ULL
+#define OFF_DICT_ENTRY_VALUE            0x0020ULL
+
 // UnityEngine.Camera (UnityEngine.CoreModule.dll)
 #define RVA_CAMERA_GET_MAIN             0x08D343ACULL
 #define RVA_CAMERA_WORLD_TO_SCREEN      0x08D338B8ULL
@@ -47,16 +74,25 @@
 #define RVA_PLAYER_GET_NICKNAME         0x05B1180CULL
 #define RVA_PLAYER_GET_IS_SIGHTING      0x05B0B1D4ULL
 
-// COW.GamePlay.Player Field Offsets (from Il2CppMetadataRegistration)
+// COW.GamePlay.Player Field Offsets
+#define OFF_PLAYER_DATA_POOL            0x0070ULL
 #define OFF_PLAYER_MAIN_CAMERA_TF       0x0460ULL
 #define OFF_PLAYER_TEAM_MODE_ID         0x04ACULL
 #define OFF_PLAYER_ORIGINAL_NICKNAME    0x0510ULL
 #define OFF_PLAYER_IS_CLIENT_BOT        0x0518ULL
+#define OFF_PLAYER_AIM_ROTATION_NET     0x068CULL
 #define OFF_PLAYER_AIM_ASSIST           0x06B8ULL
+#define OFF_PLAYER_HEAD_NODE            0x0720ULL
+#define OFF_PLAYER_HIP_NODE             0x0728ULL
 #define OFF_PLAYER_IS_KNOCKED_BLEED     0x13C8ULL
 #define OFF_PLAYER_TRANSFORM_OBJ        0x13F8ULL
 #define OFF_PLAYER_CURRENT_AIM_ROT      0x1C94ULL
 #define OFF_PLAYER_IS_DIEING_PARACHUTE  0x25F0ULL
+
+// GCommon.ReplicationDataPool (CurHP = index 0, MaxHP = index 1)
+#define OFF_DATAPOOL_DATAS              0x0010ULL
+#define OFF_DATAPOOL_MAX_VAR_COUNT      0x0018ULL
+#define OFF_DATAPOOL_ENTRY_VALUE        0x0018ULL
 
 // COW.GamePlay.FollowCamera Field Offsets
 #define OFF_FOLLOWCAM_RIGHT_OFFSET      0x0078ULL
@@ -73,11 +109,23 @@
 // COW.GameFacade Methods
 #define RVA_GAMEFACADE_IS_HIDE_CAM      0x05DAC2C0ULL
 
-// Unity Native Camera / Transform Internal Offsets (Unity 2022.x ARM64)
+// Unity Native Object / GameObject / Camera / Transform Offsets (verified in UnityFramework)
+#define OFF_UNITY_OBJ_NATIVE_PTR        0x0010ULL
+#define OFF_UNITY_COMP_GAMEOBJECT       0x0030ULL
+#define OFF_UNITY_GO_COMPONENTS         0x0030ULL
+#define OFF_UNITY_GO_COMPONENT_COUNT    0x0040ULL
+#define OFF_UNITY_TYPE_BASE_ID          0x0030ULL
+#define OFF_UNITY_TYPE_RANGE            0x0034ULL
+
 #define OFF_UNITY_CAMERA_NATIVE_PTR     0x0010ULL
-#define OFF_UNITY_CAMERA_VIEW_MATRIX    0x00DCULL
-#define OFF_UNITY_CAMERA_PROJ_MATRIX    0x011CULL
+#define OFF_UNITY_CAMERA_VIEW_MATRIX    0x0080ULL
+#define OFF_UNITY_CAMERA_PROJ_MATRIX    0x00C0ULL
+
 #define OFF_UNITY_TF_INTERNAL_PTR       0x0010ULL
-#define OFF_UNITY_TF_WORLD_POS          0x0090ULL
+#define OFF_UNITY_TF_HIERARCHY          0x0038ULL
+#define OFF_UNITY_TF_INDEX              0x0040ULL
+#define OFF_UNITY_HIER_LOCAL_TFS        0x0018ULL
+#define OFF_UNITY_HIER_PARENTS          0x0020ULL
+#define UNITY_TRSX_STRIDE               0x0030ULL
 
 #endif // FFVN_OFFSETS_H
