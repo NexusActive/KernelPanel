@@ -1,0 +1,37 @@
+name: Build TIPA
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-tipa:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install ldid
+        run: brew install ldid
+
+      - name: Build ARM64 binary
+        run: make
+
+      - name: Package & sign .tipa
+        run: |
+          mkdir -p build/Payload/FFVNKernel.app
+          cp build/ffvn_kbridge build/Payload/FFVNKernel.app/ffvn_kbridge
+          cp Info.plist build/Payload/FFVNKernel.app/Info.plist
+          chmod +x build/Payload/FFVNKernel.app/ffvn_kbridge
+          ldid -Sentitlements.plist build/Payload/FFVNKernel.app/ffvn_kbridge
+          cd build
+          zip -r9 FFVNKernel.tipa Payload
+
+      - name: Upload FFVNKernel.tipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: FFVNKernel-tipa
+          path: build/FFVNKernel.tipa
+          if-no-files-found: error
