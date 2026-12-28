@@ -138,31 +138,28 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
 
 @end
 
-static UIWindow *g_overlay_window = nil;
+@interface FFVNOverlayWindow : UIWindow
+@end
+
+@implementation FFVNOverlayWindow
+- (BOOL)_isWindowServerHostingManaged { return NO; }
+- (BOOL)_ignoresHitTest { return YES; }
+- (BOOL)_usesWindowServerHitTesting { return NO; }
+- (BOOL)_wantsSceneAssociation { return YES; }
+@end
+
+static FFVNOverlayWindow *g_overlay_window = nil;
 static FFVNOverlayView *g_overlay_view = nil;
 
 extern "C" void esp_overlay_init(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (g_overlay_window) return;
-        CGRect bounds = [UIScreen mainScreen].bounds;
-        if (@available(iOS 13.0, *)) {
-            UIWindowScene *activeScene = nil;
-            for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-                if ([scene isKindOfClass:[UIWindowScene class]] &&
-                    scene.activationState == UISceneActivationStateForegroundActive) {
-                    activeScene = (UIWindowScene *)scene;
-                    break;
-                }
-            }
-            if (activeScene) {
-                g_overlay_window = [[UIWindow alloc] initWithWindowScene:activeScene];
-                g_overlay_window.frame = bounds;
-            } else {
-                g_overlay_window = [[UIWindow alloc] initWithFrame:bounds];
-            }
-        } else {
-            g_overlay_window = [[UIWindow alloc] initWithFrame:bounds];
+        if (g_overlay_window) {
+            g_overlay_window.hidden = NO;
+            ffvn_host_window_systemwide(g_overlay_window, 100000.0);
+            return;
         }
+        CGRect bounds = [UIScreen mainScreen].bounds;
+        g_overlay_window = [[FFVNOverlayWindow alloc] initWithFrame:bounds];
         g_overlay_window.windowLevel = UIWindowLevelAlert + 100.0;
         g_overlay_window.backgroundColor = [UIColor clearColor];
         g_overlay_window.userInteractionEnabled = NO;
@@ -174,6 +171,17 @@ extern "C" void esp_overlay_init(void) {
         g_overlay_window.hidden = NO;
 
         ffvn_host_window_systemwide(g_overlay_window, 100000.0);
+
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
+                                                          object:nil
+                                                           queue:[NSOperationQueue mainQueue]
+                                                      usingBlock:^(NSNotification *note) {
+            (void)note;
+            if (g_overlay_window) {
+                g_overlay_window.hidden = NO;
+                ffvn_host_window_systemwide(g_overlay_window, 100000.0);
+            }
+        }];
     });
 }
 

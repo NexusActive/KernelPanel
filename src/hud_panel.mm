@@ -10,6 +10,11 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level);
 @end
 
 @implementation FFVNPassthroughWindow
+- (BOOL)_isWindowServerHostingManaged { return NO; }
+- (BOOL)_ignoresHitTest { return NO; }
+- (BOOL)_usesWindowServerHitTesting { return NO; }
+- (BOOL)_wantsSceneAssociation { return YES; }
+
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     UIView *hit = [super hitTest:point withEvent:event];
     if (hit == self || hit == self.rootViewController.view) {
@@ -281,26 +286,13 @@ extern "C" void hud_panel_init(AppConfig initial_cfg, void (*on_attach_tap)(void
     pthread_mutex_unlock(&g_cfg_lock);
 
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (g_hud_window) return;
-        CGRect bounds = [UIScreen mainScreen].bounds;
-        if (@available(iOS 13.0, *)) {
-            UIWindowScene *activeScene = nil;
-            for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-                if ([scene isKindOfClass:[UIWindowScene class]] &&
-                    scene.activationState == UISceneActivationStateForegroundActive) {
-                    activeScene = (UIWindowScene *)scene;
-                    break;
-                }
-            }
-            if (activeScene) {
-                g_hud_window = [[FFVNPassthroughWindow alloc] initWithWindowScene:activeScene];
-                g_hud_window.frame = bounds;
-            } else {
-                g_hud_window = [[FFVNPassthroughWindow alloc] initWithFrame:bounds];
-            }
-        } else {
-            g_hud_window = [[FFVNPassthroughWindow alloc] initWithFrame:bounds];
+        if (g_hud_window) {
+            g_hud_window.hidden = NO;
+            ffvn_host_window_systemwide(g_hud_window, 100001.0);
+            return;
         }
+        CGRect bounds = [UIScreen mainScreen].bounds;
+        g_hud_window = [[FFVNPassthroughWindow alloc] initWithFrame:bounds];
         g_hud_window.windowLevel = UIWindowLevelAlert + 101.0;
         g_hud_window.backgroundColor = [UIColor clearColor];
 
@@ -308,6 +300,17 @@ extern "C" void hud_panel_init(AppConfig initial_cfg, void (*on_attach_tap)(void
         g_hud_window.rootViewController = g_hud_vc;
         g_hud_window.hidden = NO;
         ffvn_host_window_systemwide(g_hud_window, 100001.0);
+
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
+                                                          object:nil
+                                                           queue:[NSOperationQueue mainQueue]
+                                                      usingBlock:^(NSNotification *note) {
+            (void)note;
+            if (g_hud_window) {
+                g_hud_window.hidden = NO;
+                ffvn_host_window_systemwide(g_hud_window, 100001.0);
+            }
+        }];
     });
 }
 
