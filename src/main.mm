@@ -1,6 +1,7 @@
 // src/main.mm — FFVN Kernel Instrumentation Standalone App Entry (ARM64 iOS)
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
+#import <AVFoundation/AVFoundation.h>
 #include <stdio.h>
 #include <unistd.h>
 #include <pthread.h>
@@ -53,6 +54,44 @@ void esp_overlay_submit(const EntitySnapshot *entities, uint32_t count, AppConfi
 static pthread_mutex_t g_ctx_lock = PTHREAD_MUTEX_INITIALIZER;
 static KernelContext   g_ctx = {0};
 static bool            g_worker_running = false;
+static AVAudioPlayer  *g_keepalive_player = nil;
+
+static void start_background_keepalive(void) {
+    if (g_keepalive_player) return;
+    AVAudioSession *session = [AVAudioSession sharedInstance];
+    [session setCategory:AVAudioSessionCategoryPlayback
+             withOptions:AVAudioSessionCategoryOptionMixWithOthers
+                   error:nil];
+    [session setActive:YES error:nil];
+
+    // Minimal 1-second 8kHz mono 16-bit PCM silent WAV header + zeroed samples
+    uint32_t sampleRate = 8000;
+    uint32_t numSamples = 8000;
+    uint32_t dataSize   = numSamples * 2;
+    uint32_t riffSize   = 36 + dataSize;
+    NSMutableData *wav  = [NSMutableData dataWithLength:44 + dataSize];
+    uint8_t *b = (uint8_t *)wav.mutableBytes;
+    memcpy(b + 0, "RIFF", 4);
+    memcpy(b + 4, &riffSize, 4);
+    memcpy(b + 8, "WAVEfmt ", 8);
+    uint32_t fmtSize = 16; uint16_t pcm = 1; uint16_t ch = 1;
+    uint32_t byteRate = sampleRate * 2; uint16_t align = 2; uint16_t bps = 16;
+    memcpy(b + 16, &fmtSize, 4);
+    memcpy(b + 20, &pcm, 2);
+    memcpy(b + 22, &ch, 2);
+    memcpy(b + 24, &sampleRate, 4);
+    memcpy(b + 28, &byteRate, 4);
+    memcpy(b + 32, &align, 2);
+    memcpy(b + 34, &bps, 2);
+    memcpy(b + 36, "data", 4);
+    memcpy(b + 40, &dataSize, 4);
+
+    g_keepalive_player = [[AVAudioPlayer alloc] initWithData:wav error:nil];
+    g_keepalive_player.numberOfLoops = -1;
+    g_keepalive_player.volume = 0.0f;
+    [g_keepalive_player prepareToPlay];
+    [g_keepalive_player play];
+}
 
 static AppConfig default_config(void) {
     AppConfig cfg;
@@ -174,6 +213,7 @@ static void start_worker_if_needed(void) {
 
     esp_overlay_init();
     hud_panel_init(default_config(), on_attach_toggle);
+    start_background_keepalive();
     start_worker_if_needed();
     return YES;
 }
