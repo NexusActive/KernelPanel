@@ -115,6 +115,7 @@ static void start_worker_if_needed(void) {
             KernelContext ctx = g_ctx;
             pthread_mutex_unlock(&g_ctx_lock);
             AppConfig cfg = hud_panel_get_config();
+            esp_overlay_submit(snapshots, 0, cfg);
 
             if (ctx.attached && camera_obj >= 0x100000ULL) {
                 Matrix4x4 vp;

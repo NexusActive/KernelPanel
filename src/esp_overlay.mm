@@ -48,16 +48,16 @@
     CGContextFillRect(cg, pillRect);
     [cntText drawAtPoint:CGPointMake(pillRect.origin.x + 8.0, pillRect.origin.y + 3.0) withAttributes:cntAttrs];
 
-    if (!self.entities || self.entityCount == 0) return;
-
-    // Draw FOV circle when aimbot is enabled
+    // Draw FOV circle when aimbot is enabled (even when 0 entities are present)
     if (self.config.aim_enabled) {
         CGFloat fovRadius = (self.config.aim_fov_deg / 60.0f) * (h * 0.5f);
-        CGContextSetStrokeColorWithColor(cg, [UIColor colorWithWhite:1.0 alpha:0.35].CGColor);
-        CGContextSetLineWidth(cg, 1.0);
+        CGContextSetStrokeColorWithColor(cg, [UIColor colorWithWhite:1.0 alpha:0.45].CGColor);
+        CGContextSetLineWidth(cg, 1.2);
         CGContextAddEllipseInRect(cg, CGRectMake(w * 0.5 - fovRadius, h * 0.5 - fovRadius, fovRadius * 2.0, fovRadius * 2.0));
         CGContextStrokePath(cg);
     }
+
+    if (!self.entities || self.entityCount == 0) return;
 
     NSDictionary *labelAttrs = @{
         NSFontAttributeName: [UIFont monospacedSystemFontOfSize:10.0 weight:UIFontWeightSemibold],
