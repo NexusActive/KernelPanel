@@ -48,6 +48,36 @@ jobs:
           mkdir -p build/Payload/FFVNKernel.app
           cp build/ffvn_kbridge build/Payload/FFVNKernel.app/ffvn_kbridge
           cp Info.plist build/Payload/FFVNKernel.app/Info.plist
+          python3 - << 'EOF'
+          import struct, zlib
+          def make_icon(path, size):
+              rows = []
+              cx = cy = size / 2.0
+              r_outer = size * 0.34
+              r_inner = size * 0.14
+              for y in range(size):
+                  row = bytearray([0])
+                  for x in range(size):
+                      dx, dy = x - cx, y - cy
+                      d2 = dx*dx + dy*dy
+                      on_ring = abs(d2**0.5 - r_outer) < 2.5
+                      on_cross = (abs(dx) < 2.0 and r_inner < abs(dy) < r_outer + 4) or (abs(dy) < 2.0 and r_inner < abs(dx) < r_outer + 4)
+                      on_dot = d2 < (size * 0.04)**2
+                      if on_ring or on_cross or on_dot:
+                          row.extend((56, 189, 248, 255))
+                      else:
+                          row.extend((15, 23, 42, 255))
+                  rows.append(bytes(row))
+              raw = b''.join(rows)
+              def chunk(tag, data):
+                  return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+              ihdr = struct.pack('>IIBBBBB', size, size, 8, 6, 0, 0, 0)
+              png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b'')
+              with open(path, 'wb') as f:
+                  f.write(png)
+          make_icon('build/Payload/FFVNKernel.app/AppIcon60x60@2x.png', 120)
+          make_icon('build/Payload/FFVNKernel.app/AppIcon60x60@3x.png', 180)
+          EOF
           chmod +x build/Payload/FFVNKernel.app/ffvn_kbridge
           /tmp/ldid -Sentitlements.plist build/Payload/FFVNKernel.app/ffvn_kbridge
           cd build
