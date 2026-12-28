@@ -8,6 +8,10 @@
 #include <sys/types.h>
 #include <mach/mach.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct {
     pid_t       pid;
     mach_port_t task_port;
@@ -23,5 +27,9 @@ uint64_t kmem_read_u64(const KernelContext *ctx, uint64_t addr);
 uint32_t kmem_read_u32(const KernelContext *ctx, uint64_t addr);
 float    kmem_read_f32(const KernelContext *ctx, uint64_t addr);
 bool     kmem_read_il2cpp_string(const KernelContext *ctx, uint64_t str_obj, char *out_utf8, size_t max_len);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif // FFVN_KERNEL_MEM_H

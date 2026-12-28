@@ -7,8 +7,9 @@
 #include "offsets.h"
 #include "types.h"
 
-extern bool     entity_read_camera_vp(const KernelContext *ctx, uint64_t camera_obj, Matrix4x4 *out_vp);
-extern uint32_t entity_collect_frame(
+extern "C" {
+bool     entity_read_camera_vp(const KernelContext *ctx, uint64_t camera_obj, Matrix4x4 *out_vp);
+uint32_t entity_collect_frame(
     const KernelContext *ctx,
     const uint64_t *player_ptrs,
     uint32_t ptr_count,
@@ -20,7 +21,7 @@ extern uint32_t entity_collect_frame(
     EntitySnapshot *out_list,
     uint32_t max_out);
 
-extern void     aim_ctrl_tick(
+void     aim_ctrl_tick(
     const KernelContext *ctx,
     uint64_t local_player_ptr,
     Vec3 local_cam_pos,
@@ -31,9 +32,10 @@ extern void     aim_ctrl_tick(
     float screen_h,
     uint64_t now_ms);
 
-extern uint64_t antiban_now_ms(void);
-extern bool     antiban_verify_unity_header(const KernelContext *ctx);
-extern void     antiban_reset_state(void);
+uint64_t antiban_now_ms(void);
+bool     antiban_verify_unity_header(const KernelContext *ctx);
+void     antiban_reset_state(void);
+}
 
 extern "C" void esp_overlay_init(void);
 extern "C" void esp_overlay_submit(const EntitySnapshot *entities, uint32_t count, AppConfig cfg);
@@ -59,6 +61,8 @@ static AppConfig default_config(void) {
 }
 
 int main(int argc, char *argv[]) {
+    (void)argc;
+    (void)argv;
     @autoreleasepool {
         KernelContext ctx;
         if (!kmem_attach(&ctx, "FreeFireVN")) {
@@ -92,7 +96,7 @@ int main(int argc, char *argv[]) {
             // Runtime loop: caller / match-state resolver populates camera_obj, local_player_ptr, player_ptrs
             Matrix4x4 vp;
             if (camera_obj >= 0x100000ULL && entity_read_camera_vp(&ctx, camera_obj, &vp)) {
-                Vec3 cam_pos = {0};
+                Vec3 cam_pos = {0, 0, 0};
                 uint32_t count = entity_collect_frame(
                     &ctx, player_ptrs, MAX_ENTITIES, local_player_ptr,
                     &vp, cam_pos, screen_w, screen_h, snapshots, MAX_ENTITIES
