@@ -7,17 +7,32 @@ on:
 
 jobs:
   build-tipa:
-    runs-on: macos-14
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install ldid
-        run: brew install ldid
+      - name: Install toolchain (clang, lld, make, zip)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld make zip curl xz-utils
+
+      - name: Download iPhoneOS 16.5 SDK & ldid
+        run: |
+          curl -fsSL -o /tmp/iPhoneOS16.5.sdk.tar.xz \
+            https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz
+          tar -xf /tmp/iPhoneOS16.5.sdk.tar.xz -C /tmp
+          curl -fsSL -o /tmp/ldid \
+            https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_x86_64
+          chmod +x /tmp/ldid
 
       - name: Build ARM64 binary
-        run: make
+        run: |
+          make \
+            SDK=/tmp/iPhoneOS16.5.sdk \
+            ARCH="-target arm64-apple-ios14.0" \
+            LDFLAGS="-target arm64-apple-ios14.0 -isysroot /tmp/iPhoneOS16.5.sdk -fuse-ld=lld -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Metal"
 
       - name: Package & sign .tipa
         run: |
@@ -25,7 +40,7 @@ jobs:
           cp build/ffvn_kbridge build/Payload/FFVNKernel.app/ffvn_kbridge
           cp Info.plist build/Payload/FFVNKernel.app/Info.plist
           chmod +x build/Payload/FFVNKernel.app/ffvn_kbridge
-          ldid -Sentitlements.plist build/Payload/FFVNKernel.app/ffvn_kbridge
+          /tmp/ldid -Sentitlements.plist build/Payload/FFVNKernel.app/ffvn_kbridge
           cd build
           zip -r9 FFVNKernel.tipa Payload
 
