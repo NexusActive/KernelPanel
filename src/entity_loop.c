@@ -2,6 +2,7 @@
 #include "kernel_mem.h"
 #include "offsets.h"
 #include "types.h"
+#include <stdio.h>
 #include <string.h>
 
 extern bool      math_world_to_screen(const Matrix4x4 *vp, Vec3 world_pos, float screen_w, float screen_h, Vec2 *out_screen);
@@ -85,7 +86,7 @@ uint32_t entity_collect_frame(
         uint64_t nick_ptr = kmem_read_u64(ctx, p + OFF_PLAYER_ORIGINAL_NICKNAME);
         kmem_read_il2cpp_string(ctx, nick_ptr, snap.nickname, sizeof(snap.nickname));
         if (snap.nickname[0] == '\0') {
-            snprintf(snap.nickname, sizeof(snap.nickname), snap.is_bot ? "BOT" : "PLAYER");
+            snprintf(snap.nickname, sizeof(snap.nickname), "%s", snap.is_bot ? "BOT" : "PLAYER");
         }
 
         bool ok_root = math_world_to_screen(vp, snap.root_pos, screen_w, screen_h, &snap.screen_root);
