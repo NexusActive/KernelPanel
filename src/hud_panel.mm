@@ -281,7 +281,24 @@ extern "C" void hud_panel_init(AppConfig initial_cfg, void (*on_attach_tap)(void
     dispatch_async(dispatch_get_main_queue(), ^{
         if (g_hud_window) return;
         CGRect bounds = [UIScreen mainScreen].bounds;
-        g_hud_window = [[FFVNPassthroughWindow alloc] initWithFrame:bounds];
+        if (@available(iOS 13.0, *)) {
+            UIWindowScene *activeScene = nil;
+            for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+                if ([scene isKindOfClass:[UIWindowScene class]] &&
+                    scene.activationState == UISceneActivationStateForegroundActive) {
+                    activeScene = (UIWindowScene *)scene;
+                    break;
+                }
+            }
+            if (activeScene) {
+                g_hud_window = [[FFVNPassthroughWindow alloc] initWithWindowScene:activeScene];
+                g_hud_window.frame = bounds;
+            } else {
+                g_hud_window = [[FFVNPassthroughWindow alloc] initWithFrame:bounds];
+            }
+        } else {
+            g_hud_window = [[FFVNPassthroughWindow alloc] initWithFrame:bounds];
+        }
         g_hud_window.windowLevel = UIWindowLevelAlert + 101.0;
         g_hud_window.backgroundColor = [UIColor clearColor];
 

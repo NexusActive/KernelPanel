@@ -22,13 +22,33 @@
 }
 
 - (void)drawRect:(CGRect)rect {
-    if (!self.config.esp_enabled || !self.entities || self.entityCount == 0) return;
+    if (!self.config.esp_enabled) return;
 
     CGContextRef cg = UIGraphicsGetCurrentContext();
     if (!cg) return;
 
     CGFloat w = rect.size.width;
     CGFloat h = rect.size.height;
+
+    // Enemy counter pill at top-center
+    uint32_t visibleCount = 0;
+    if (self.entities) {
+        for (uint32_t i = 0; i < self.entityCount; i++) {
+            if (!self.entities[i].is_dead) visibleCount++;
+        }
+    }
+    NSString *cntText = [NSString stringWithFormat:@"%u", visibleCount];
+    NSDictionary *cntAttrs = @{
+        NSFontAttributeName: [UIFont monospacedSystemFontOfSize:13.0 weight:UIFontWeightBold],
+        NSForegroundColorAttributeName: (visibleCount > 0) ? [UIColor systemRedColor] : [UIColor whiteColor]
+    };
+    CGSize cntSize = [cntText sizeWithAttributes:cntAttrs];
+    CGRect pillRect = CGRectMake((w - cntSize.width - 16.0) * 0.5, 28.0, cntSize.width + 16.0, cntSize.height + 6.0);
+    CGContextSetFillColorWithColor(cg, [UIColor colorWithWhite:0.0 alpha:0.55].CGColor);
+    CGContextFillRect(cg, pillRect);
+    [cntText drawAtPoint:CGPointMake(pillRect.origin.x + 8.0, pillRect.origin.y + 3.0) withAttributes:cntAttrs];
+
+    if (!self.entities || self.entityCount == 0) return;
 
     // Draw FOV circle when aimbot is enabled
     if (self.config.aim_enabled) {
@@ -96,8 +116,26 @@ static FFVNOverlayView *g_overlay_view = nil;
 
 extern "C" void esp_overlay_init(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (g_overlay_window) return;
         CGRect bounds = [UIScreen mainScreen].bounds;
-        g_overlay_window = [[UIWindow alloc] initWithFrame:bounds];
+        if (@available(iOS 13.0, *)) {
+            UIWindowScene *activeScene = nil;
+            for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+                if ([scene isKindOfClass:[UIWindowScene class]] &&
+                    scene.activationState == UISceneActivationStateForegroundActive) {
+                    activeScene = (UIWindowScene *)scene;
+                    break;
+                }
+            }
+            if (activeScene) {
+                g_overlay_window = [[UIWindow alloc] initWithWindowScene:activeScene];
+                g_overlay_window.frame = bounds;
+            } else {
+                g_overlay_window = [[UIWindow alloc] initWithFrame:bounds];
+            }
+        } else {
+            g_overlay_window = [[UIWindow alloc] initWithFrame:bounds];
+        }
         g_overlay_window.windowLevel = UIWindowLevelAlert + 100.0;
         g_overlay_window.backgroundColor = [UIColor clearColor];
         g_overlay_window.userInteractionEnabled = NO;

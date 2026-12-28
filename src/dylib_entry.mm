@@ -92,6 +92,44 @@ static void on_self_attach(void) {
     }
 }
 
+static void start_ingame_hud(void) {
+    if (g_initialized) return;
+    g_initialized = true;
+
+    esp_overlay_init();
+    hud_panel_init(default_config(), on_self_attach);
+    on_self_attach();
+
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        EntitySnapshot snapshots[MAX_ENTITIES];
+        uint64_t player_ptrs[MAX_ENTITIES] = {0};
+        uint64_t local_player_ptr = 0;
+        uint64_t camera_obj = 0;
+
+        CGSize screen = [UIScreen mainScreen].bounds.size;
+        float screen_w = (float)screen.width;
+        float screen_h = (float)screen.height;
+
+        for (;;) {
+            AppConfig cfg = hud_panel_get_config();
+            esp_overlay_submit(snapshots, 0, cfg);
+            if (g_self_ctx.attached && camera_obj >= 0x100000ULL) {
+                Matrix4x4 vp;
+                if (entity_read_camera_vp(&g_self_ctx, camera_obj, &vp)) {
+                    Vec3 cam_pos = {0, 0, 0};
+                    uint32_t count = entity_collect_frame(
+                        &g_self_ctx, player_ptrs, MAX_ENTITIES, local_player_ptr,
+                        &vp, cam_pos, screen_w, screen_h, snapshots, MAX_ENTITIES
+                    );
+                    esp_overlay_submit(snapshots, count, cfg);
+                    aim_ctrl_tick(&g_self_ctx, local_player_ptr, cam_pos, snapshots, count, &cfg, screen_w, screen_h, antiban_now_ms());
+                }
+            }
+            usleep(16666);
+        }
+    });
+}
+
 __attribute__((constructor))
 static void ffvn_dylib_init(void) {
     [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
@@ -99,39 +137,10 @@ static void ffvn_dylib_init(void) {
                                                        queue:[NSOperationQueue mainQueue]
                                                   usingBlock:^(NSNotification *note) {
         (void)note;
-        if (g_initialized) return;
-        g_initialized = true;
-
-        esp_overlay_init();
-        hud_panel_init(default_config(), on_self_attach);
-        on_self_attach();
-
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-            EntitySnapshot snapshots[MAX_ENTITIES];
-            uint64_t player_ptrs[MAX_ENTITIES] = {0};
-            uint64_t local_player_ptr = 0;
-            uint64_t camera_obj = 0;
-
-            CGSize screen = [UIScreen mainScreen].bounds.size;
-            float screen_w = (float)screen.width;
-            float screen_h = (float)screen.height;
-
-            for (;;) {
-                AppConfig cfg = hud_panel_get_config();
-                if (g_self_ctx.attached && camera_obj >= 0x100000ULL) {
-                    Matrix4x4 vp;
-                    if (entity_read_camera_vp(&g_self_ctx, camera_obj, &vp)) {
-                        Vec3 cam_pos = {0, 0, 0};
-                        uint32_t count = entity_collect_frame(
-                            &g_self_ctx, player_ptrs, MAX_ENTITIES, local_player_ptr,
-                            &vp, cam_pos, screen_w, screen_h, snapshots, MAX_ENTITIES
-                        );
-                        esp_overlay_submit(snapshots, count, cfg);
-                        aim_ctrl_tick(&g_self_ctx, local_player_ptr, cam_pos, snapshots, count, &cfg, screen_w, screen_h, antiban_now_ms());
-                    }
-                }
-                usleep(16666);
-            }
-        });
+        start_ingame_hud();
     }];
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        start_ingame_hud();
+    });
 }
