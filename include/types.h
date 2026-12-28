@@ -1,0 +1,83 @@
+// include/types.h — Core math, entity, and configuration types (ARM64)
+#ifndef FFVN_TYPES_H
+#define FFVN_TYPES_H
+
+#include <stdint.h>
+#include <stdbool.h>
+
+typedef struct {
+    float x;
+    float y;
+} Vec2;
+
+typedef struct {
+    float x;
+    float y;
+    float z;
+} Vec3;
+
+typedef struct {
+    float x;
+    float y;
+    float z;
+    float w;
+} Vec4;
+
+typedef struct {
+    float x;
+    float y;
+    float z;
+    float w;
+} Quat;
+
+typedef struct {
+    float m[16]; // Column-major 4x4 matrix (UnityEngine.Matrix4x4)
+} Matrix4x4;
+
+typedef enum {
+    BONE_HEAD = 0,
+    BONE_HIP  = 1
+} TargetBone;
+
+typedef struct {
+    uint64_t player_ptr;
+    uint32_t team_id;
+    int32_t  hp;
+    int32_t  max_hp;
+    bool     is_local;
+    bool     is_teammate;
+    bool     is_dead;
+    bool     is_knocked;
+    bool     is_bot;
+    bool     is_sighting;
+    Vec3     root_pos;
+    Vec3     head_pos;
+    Vec3     hip_pos;
+    Vec2     screen_root;
+    Vec2     screen_head;
+    bool     on_screen;
+    float    distance;
+    char     nickname[64];
+} EntitySnapshot;
+
+#define MAX_ENTITIES 64
+
+typedef struct {
+    bool       esp_enabled;
+    bool       esp_boxes;
+    bool       esp_lines;
+    bool       esp_health;
+    bool       esp_distance;
+    bool       esp_names;
+    bool       aim_enabled;
+    TargetBone aim_bone;
+    float      aim_fov_deg;
+    float      aim_smooth;
+    float      max_aim_step_deg;
+    bool       skip_knocked;
+    bool       skip_bots;
+    bool       antiban_clamping;
+    uint32_t   write_interval_ms;
+} AppConfig;
+
+#endif // FFVN_TYPES_H

@@ -1,0 +1,126 @@
+// src/esp_overlay.mm — Non-intrusive UIWindow passthrough ESP overlay (ARM64 iOS)
+#import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
+#include "types.h"
+
+@interface FFVNOverlayView : UIView
+@property (nonatomic, assign) const EntitySnapshot *entities;
+@property (nonatomic, assign) uint32_t entityCount;
+@property (nonatomic, assign) AppConfig config;
+@end
+
+@implementation FFVNOverlayView
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = [UIColor clearColor];
+        self.opaque = NO;
+        self.userInteractionEnabled = NO;
+    }
+    return self;
+}
+
+- (void)drawRect:(CGRect)rect {
+    if (!self.config.esp_enabled || !self.entities || self.entityCount == 0) return;
+
+    CGContextRef cg = UIGraphicsGetCurrentContext();
+    if (!cg) return;
+
+    CGFloat w = rect.size.width;
+    CGFloat h = rect.size.height;
+
+    // Draw FOV circle when aimbot is enabled
+    if (self.config.aim_enabled) {
+        CGFloat fovRadius = (self.config.aim_fov_deg / 60.0f) * (h * 0.5f);
+        CGContextSetStrokeColorWithColor(cg, [UIColor colorWithWhite:1.0 alpha:0.35].CGColor);
+        CGContextSetLineWidth(cg, 1.0);
+        CGContextAddEllipseInRect(cg, CGRectMake(w * 0.5 - fovRadius, h * 0.5 - fovRadius, fovRadius * 2.0, fovRadius * 2.0));
+        CGContextStrokePath(cg);
+    }
+
+    NSDictionary *labelAttrs = @{
+        NSFontAttributeName: [UIFont monospacedSystemFontOfSize:10.0 weight:UIFontWeightSemibold],
+        NSForegroundColorAttributeName: [UIColor whiteColor]
+    };
+
+    for (uint32_t i = 0; i < self.entityCount; i++) {
+        const EntitySnapshot &e = self.entities[i];
+        if (!e.on_screen || e.is_dead) continue;
+
+        CGFloat boxH = fabs(e.screen_root.y - e.screen_head.y) * 1.15;
+        if (boxH < 8.0) boxH = 8.0;
+        CGFloat boxW = boxH * 0.52;
+        CGFloat boxX = e.screen_head.x - boxW * 0.5;
+        CGFloat boxY = e.screen_head.y - boxH * 0.10;
+
+        UIColor *color = e.is_knocked ? [UIColor orangeColor]
+                        : (e.is_bot ? [UIColor cyanColor] : [UIColor redColor]);
+
+        if (self.config.esp_boxes) {
+            CGContextSetStrokeColorWithColor(cg, color.CGColor);
+            CGContextSetLineWidth(cg, 1.5);
+            CGContextStrokeRect(cg, CGRectMake(boxX, boxY, boxW, boxH));
+        }
+
+        if (self.config.esp_lines) {
+            CGContextSetStrokeColorWithColor(cg, [color colorWithAlphaComponent:0.55].CGColor);
+            CGContextSetLineWidth(cg, 1.0);
+            CGContextMoveToPoint(cg, w * 0.5, 0.0);
+            CGContextAddLineToPoint(cg, e.screen_head.x, boxY);
+            CGContextStrokePath(cg);
+        }
+
+        if (self.config.esp_health && e.max_hp > 0) {
+            float hpFrac = fmaxf(0.0f, fminf(1.0f, (float)e.hp / (float)e.max_hp));
+            CGFloat barX = boxX - 5.0;
+            CGContextSetFillColorWithColor(cg, [UIColor colorWithWhite:0.0 alpha:0.6].CGColor);
+            CGContextFillRect(cg, CGRectMake(barX, boxY, 3.0, boxH));
+            CGContextSetFillColorWithColor(cg, [UIColor greenColor].CGColor);
+            CGContextFillRect(cg, CGRectMake(barX, boxY + boxH * (1.0 - hpFrac), 3.0, boxH * hpFrac));
+        }
+
+        if (self.config.esp_names || self.config.esp_distance) {
+            NSString *tag = [NSString stringWithFormat:@"%s [%.0fm]",
+                             self.config.esp_names ? e.nickname : "",
+                             self.config.esp_distance ? e.distance : 0.0f];
+            [tag drawAtPoint:CGPointMake(boxX, boxY - 13.0) withAttributes:labelAttrs];
+        }
+    }
+}
+
+@end
+
+static UIWindow *g_overlay_window = nil;
+static FFVNOverlayView *g_overlay_view = nil;
+
+extern "C" void esp_overlay_init(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        CGRect bounds = [UIScreen mainScreen].bounds;
+        g_overlay_window = [[UIWindow alloc] initWithFrame:bounds];
+        g_overlay_window.windowLevel = UIWindowLevelAlert + 100.0;
+        g_overlay_window.backgroundColor = [UIColor clearColor];
+        g_overlay_window.userInteractionEnabled = NO;
+
+        g_overlay_view = [[FFVNOverlayView alloc] initWithFrame:bounds];
+        UIViewController *vc = [[UIViewController alloc] init];
+        vc.view = g_overlay_view;
+        g_overlay_window.rootViewController = vc;
+        g_overlay_window.hidden = NO;
+    });
+}
+
+extern "C" void esp_overlay_submit(const EntitySnapshot *entities, uint32_t count, AppConfig cfg) {
+    if (!g_overlay_view) return;
+    static EntitySnapshot s_frame_buf[MAX_ENTITIES];
+    uint32_t copy_cnt = (count > MAX_ENTITIES) ? MAX_ENTITIES : count;
+    if (copy_cnt > 0 && entities) {
+        memcpy(s_frame_buf, entities, copy_cnt * sizeof(EntitySnapshot));
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        g_overlay_view.entities = s_frame_buf;
+        g_overlay_view.entityCount = copy_cnt;
+        g_overlay_view.config = cfg;
+        [g_overlay_view setNeedsDisplay];
+    });
+}
