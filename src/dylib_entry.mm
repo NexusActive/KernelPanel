@@ -1,0 +1,137 @@
+// src/dylib_entry.mm — In-game dylib entry point (injected into FreeFireVN)
+#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
+#include <mach/mach.h>
+#include <mach-o/dyld.h>
+#include <string.h>
+#include <stdio.h>
+#include <unistd.h>
+#include "kernel_mem.h"
+#include "hud_panel.h"
+#include "offsets.h"
+#include "types.h"
+
+extern "C" {
+bool     entity_read_camera_vp(const KernelContext *ctx, uint64_t camera_obj, Matrix4x4 *out_vp);
+uint32_t entity_collect_frame(
+    const KernelContext *ctx,
+    const uint64_t *player_ptrs,
+    uint32_t ptr_count,
+    uint64_t local_player_ptr,
+    const Matrix4x4 *vp,
+    Vec3 local_cam_pos,
+    float screen_w,
+    float screen_h,
+    EntitySnapshot *out_list,
+    uint32_t max_out);
+
+void     aim_ctrl_tick(
+    const KernelContext *ctx,
+    uint64_t local_player_ptr,
+    Vec3 local_cam_pos,
+    const EntitySnapshot *entities,
+    uint32_t count,
+    const AppConfig *cfg,
+    float screen_w,
+    float screen_h,
+    uint64_t now_ms);
+
+uint64_t antiban_now_ms(void);
+bool     antiban_verify_unity_header(const KernelContext *ctx);
+void     antiban_reset_state(void);
+
+void esp_overlay_init(void);
+void esp_overlay_submit(const EntitySnapshot *entities, uint32_t count, AppConfig cfg);
+}
+
+static KernelContext g_self_ctx = {0};
+static bool g_initialized = false;
+
+static AppConfig default_config(void) {
+    AppConfig cfg;
+    cfg.esp_enabled       = true;
+    cfg.esp_boxes         = true;
+    cfg.esp_lines         = true;
+    cfg.esp_health        = true;
+    cfg.esp_distance      = true;
+    cfg.esp_names         = true;
+    cfg.aim_enabled       = true;
+    cfg.aim_bone          = BONE_HEAD;
+    cfg.aim_fov_deg       = 18.0f;
+    cfg.aim_smooth        = 5.5f;
+    cfg.max_aim_step_deg  = 6.0f;
+    cfg.skip_knocked      = true;
+    cfg.skip_bots         = false;
+    cfg.antiban_clamping  = true;
+    cfg.write_interval_ms = 50;
+    return cfg;
+}
+
+static uint64_t find_local_unity_base(void) {
+    uint32_t count = _dyld_image_count();
+    for (uint32_t i = 0; i < count; i++) {
+        const char *name = _dyld_get_image_name(i);
+        if (name && strstr(name, "UnityFramework.framework/UnityFramework")) {
+            return (uint64_t)_dyld_get_image_header(i);
+        }
+    }
+    return 0;
+}
+
+static void on_self_attach(void) {
+    g_self_ctx.pid = getpid();
+    g_self_ctx.task_port = mach_task_self();
+    g_self_ctx.unity_framework_base = find_local_unity_base();
+    g_self_ctx.attached = (g_self_ctx.unity_framework_base != 0) && antiban_verify_unity_header(&g_self_ctx);
+
+    if (g_self_ctx.attached) {
+        antiban_reset_state();
+        hud_panel_set_status("In-Game", true);
+    } else {
+        hud_panel_set_status("No Unity", false);
+    }
+}
+
+__attribute__((constructor))
+static void ffvn_dylib_init(void) {
+    [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
+                                                      object:nil
+                                                       queue:[NSOperationQueue mainQueue]
+                                                  usingBlock:^(NSNotification *note) {
+        (void)note;
+        if (g_initialized) return;
+        g_initialized = true;
+
+        esp_overlay_init();
+        hud_panel_init(default_config(), on_self_attach);
+        on_self_attach();
+
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            EntitySnapshot snapshots[MAX_ENTITIES];
+            uint64_t player_ptrs[MAX_ENTITIES] = {0};
+            uint64_t local_player_ptr = 0;
+            uint64_t camera_obj = 0;
+
+            CGSize screen = [UIScreen mainScreen].bounds.size;
+            float screen_w = (float)screen.width;
+            float screen_h = (float)screen.height;
+
+            for (;;) {
+                AppConfig cfg = hud_panel_get_config();
+                if (g_self_ctx.attached && camera_obj >= 0x100000ULL) {
+                    Matrix4x4 vp;
+                    if (entity_read_camera_vp(&g_self_ctx, camera_obj, &vp)) {
+                        Vec3 cam_pos = {0, 0, 0};
+                        uint32_t count = entity_collect_frame(
+                            &g_self_ctx, player_ptrs, MAX_ENTITIES, local_player_ptr,
+                            &vp, cam_pos, screen_w, screen_h, snapshots, MAX_ENTITIES
+                        );
+                        esp_overlay_submit(snapshots, count, cfg);
+                        aim_ctrl_tick(&g_self_ctx, local_player_ptr, cam_pos, snapshots, count, &cfg, screen_w, screen_h, antiban_now_ms());
+                    }
+                }
+                usleep(16666);
+            }
+        });
+    }];
+}

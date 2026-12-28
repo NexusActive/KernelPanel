@@ -27,21 +27,29 @@ jobs:
             https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_x86_64
           chmod +x /tmp/ldid
 
-      - name: Build ARM64 binary
+      - name: Build ARM64 binary & in-game dylib
         run: |
           make \
             CC=clang \
             CXX=clang \
             SDK=/tmp/iPhoneOS16.5.sdk \
             ARCH="-target arm64-apple-ios14.0 -D_DARWIN_C_SOURCE" \
-            src/kernel_mem.o src/math_w2s.o src/entity_loop.o src/aim_ctrl.o src/integrity_guard.o src/esp_overlay.o src/main.o
+            src/kernel_mem.o src/math_w2s.o src/entity_loop.o src/aim_ctrl.o src/integrity_guard.o src/esp_overlay.o src/hud_panel.o src/main.o src/dylib_entry.o
           mkdir -p build
           ld64.lld -arch arm64 -platform_version ios 14.0 16.5 \
             -syslibroot /tmp/iPhoneOS16.5.sdk \
-            src/*.o \
+            src/kernel_mem.o src/math_w2s.o src/entity_loop.o src/aim_ctrl.o src/integrity_guard.o src/esp_overlay.o src/hud_panel.o src/main.o \
             -lSystem -lobjc -lc++ \
             -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Metal \
             -o build/ffvn_kbridge
+          ld64.lld -dylib -arch arm64 -platform_version ios 14.0 16.5 \
+            -syslibroot /tmp/iPhoneOS16.5.sdk \
+            -install_name @executable_path/FFVNInGame.dylib \
+            src/kernel_mem.o src/math_w2s.o src/entity_loop.o src/aim_ctrl.o src/integrity_guard.o src/esp_overlay.o src/hud_panel.o src/dylib_entry.o \
+            -lSystem -lobjc -lc++ \
+            -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Metal \
+            -o build/FFVNInGame.dylib
+          /tmp/ldid -S build/FFVNInGame.dylib
 
       - name: Package & sign .tipa
         run: |
@@ -88,4 +96,11 @@ jobs:
         with:
           name: FFVNKernel-tipa
           path: build/FFVNKernel.tipa
+          if-no-files-found: error
+
+      - name: Upload FFVNInGame.dylib
+        uses: actions/upload-artifact@v4
+        with:
+          name: FFVNInGame-dylib
+          path: build/FFVNInGame.dylib
           if-no-files-found: error

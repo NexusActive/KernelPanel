@@ -1,0 +1,309 @@
+// src/hud_panel.mm — Draggable floating icon + compact 310pt toggleable iOS HUD panel
+#import <UIKit/UIKit.h>
+#include <pthread.h>
+#include "hud_panel.h"
+#include "offsets.h"
+
+@interface FFVNPassthroughWindow : UIWindow
+@end
+
+@implementation FFVNPassthroughWindow
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = [super hitTest:point withEvent:event];
+    if (hit == self || hit == self.rootViewController.view) {
+        return nil; // Pass game touches through when not touching icon/panel
+    }
+    return hit;
+}
+@end
+
+static pthread_mutex_t g_cfg_lock = PTHREAD_MUTEX_INITIALIZER;
+static AppConfig g_cfg;
+static void (*g_attach_cb)(void) = NULL;
+static FFVNPassthroughWindow *g_hud_window = nil;
+
+@interface FFVNHUDViewController : UIViewController
+@property (nonatomic, strong) UIButton *floatingIcon;
+@property (nonatomic, strong) UIView *panelCard;
+@property (nonatomic, strong) UILabel *statusLabel;
+@property (nonatomic, strong) UIButton *attachButton;
+@property (nonatomic, strong) UISegmentedControl *tabs;
+@property (nonatomic, strong) UIStackView *espStack;
+@property (nonatomic, strong) UIStackView *aimStack;
+@property (nonatomic, strong) UIStackView *guardStack;
+@end
+
+static FFVNHUDViewController *g_hud_vc = nil;
+
+@implementation FFVNHUDViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [UIColor clearColor];
+
+    // 1. Draggable Floating Icon (46x46pt)
+    self.floatingIcon = [UIButton buttonWithType:UIButtonTypeCustom];
+    self.floatingIcon.frame = CGRectMake(24.0, 90.0, 46.0, 46.0);
+    self.floatingIcon.backgroundColor = [UIColor colorWithRed:0.06 green:0.09 blue:0.16 alpha:0.92];
+    self.floatingIcon.layer.cornerRadius = 23.0;
+    self.floatingIcon.layer.borderWidth = 1.5;
+    self.floatingIcon.layer.borderColor = [UIColor colorWithRed:0.22 green:0.74 blue:0.97 alpha:0.95].CGColor;
+    [self.floatingIcon setTitle:@"FF" forState:UIControlStateNormal];
+    [self.floatingIcon setTitleColor:[UIColor colorWithRed:0.22 green:0.74 blue:0.97 alpha:1.0] forState:UIControlStateNormal];
+    self.floatingIcon.titleLabel.font = [UIFont monospacedSystemFontOfSize:14.0 weight:UIFontWeightBold];
+    [self.floatingIcon addTarget:self action:@selector(togglePanel) forControlEvents:UIControlEventTouchUpInside];
+
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(onIconPan:)];
+    [self.floatingIcon addGestureRecognizer:pan];
+    [self.view addSubview:self.floatingIcon];
+
+    // 2. Compact 310pt Floating Panel (hidden until icon tapped)
+    self.panelCard = [[UIView alloc] init];
+    self.panelCard.translatesAutoresizingMaskIntoConstraints = NO;
+    self.panelCard.backgroundColor = [UIColor colorWithRed:0.09 green:0.12 blue:0.18 alpha:0.95];
+    self.panelCard.layer.cornerRadius = 16.0;
+    self.panelCard.layer.borderWidth = 1.0;
+    self.panelCard.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.14].CGColor;
+    self.panelCard.hidden = YES;
+    [self.view addSubview:self.panelCard];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [self.panelCard.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [self.panelCard.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+        [self.panelCard.widthAnchor constraintEqualToConstant:310.0]
+    ]];
+
+    UIStackView *root = [[UIStackView alloc] init];
+    root.translatesAutoresizingMaskIntoConstraints = NO;
+    root.axis = UILayoutConstraintAxisVertical;
+    root.spacing = 9.0;
+    [self.panelCard addSubview:root];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [root.topAnchor constraintEqualToAnchor:self.panelCard.topAnchor constant:12.0],
+        [root.bottomAnchor constraintEqualToAnchor:self.panelCard.bottomAnchor constant:-12.0],
+        [root.leadingAnchor constraintEqualToAnchor:self.panelCard.leadingAnchor constant:14.0],
+        [root.trailingAnchor constraintEqualToAnchor:self.panelCard.trailingAnchor constant:-14.0]
+    ]];
+
+    // Header + Close Button
+    UIStackView *header = [[UIStackView alloc] init];
+    header.axis = UILayoutConstraintAxisHorizontal;
+    header.distribution = UIStackViewDistributionEqualSpacing;
+    header.alignment = UIStackViewAlignmentCenter;
+
+    UILabel *title = [[UILabel alloc] init];
+    title.text = @"FFVN v" FFVN_VERSION;
+    title.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
+    title.textColor = [UIColor whiteColor];
+
+    self.statusLabel = [[UILabel alloc] init];
+    self.statusLabel.text = @"Standby";
+    self.statusLabel.font = [UIFont monospacedSystemFontOfSize:11.0 weight:UIFontWeightMedium];
+    self.statusLabel.textColor = [UIColor systemOrangeColor];
+
+    UIButton *hideBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    [hideBtn setTitle:@"Hide" forState:UIControlStateNormal];
+    hideBtn.titleLabel.font = [UIFont systemFontOfSize:12.0 weight:UIFontWeightMedium];
+    [hideBtn setTitleColor:[UIColor colorWithWhite:0.80 alpha:1.0] forState:UIControlStateNormal];
+    [hideBtn addTarget:self action:@selector(togglePanel) forControlEvents:UIControlEventTouchUpInside];
+
+    [header addArrangedSubview:title];
+    [header addArrangedSubview:self.statusLabel];
+    [header addArrangedSubview:hideBtn];
+    [root addArrangedSubview:header];
+
+    // Attach Button
+    self.attachButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.attachButton.backgroundColor = [UIColor systemBlueColor];
+    [self.attachButton setTitle:@"Attach to FreeFireVN" forState:UIControlStateNormal];
+    [self.attachButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    self.attachButton.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+    self.attachButton.layer.cornerRadius = 8.0;
+    [self.attachButton.heightAnchor constraintEqualToConstant:32.0].active = YES;
+    [self.attachButton addTarget:self action:@selector(onAttachTapped) forControlEvents:UIControlEventTouchUpInside];
+    [root addArrangedSubview:self.attachButton];
+
+    // Segmented Tabs
+    self.tabs = [[UISegmentedControl alloc] initWithItems:@[@"ESP", @"Aim", @"Guard"]];
+    self.tabs.selectedSegmentIndex = 0;
+    [self.tabs addTarget:self action:@selector(onTabChanged) forControlEvents:UIControlEventValueChanged];
+    [root addArrangedSubview:self.tabs];
+
+    self.espStack = [self makeSectionStack];
+    self.aimStack = [self makeSectionStack];
+    self.guardStack = [self makeSectionStack];
+    self.aimStack.hidden = YES;
+    self.guardStack.hidden = YES;
+
+    AppConfig snap = hud_panel_get_config();
+    [self addToggle:@"ESP Overlay" tag:100 on:snap.esp_enabled  to:self.espStack];
+    [self addToggle:@"2D Boxes"    tag:101 on:snap.esp_boxes    to:self.espStack];
+    [self addToggle:@"Snaplines"   tag:102 on:snap.esp_lines    to:self.espStack];
+    [self addToggle:@"Health Bar"  tag:103 on:snap.esp_health   to:self.espStack];
+    [self addToggle:@"Distance"    tag:104 on:snap.esp_distance to:self.espStack];
+    [self addToggle:@"Nickname"    tag:105 on:snap.esp_names    to:self.espStack];
+
+    [self addToggle:@"Aimbot"      tag:200 on:snap.aim_enabled  to:self.aimStack];
+    [self addToggle:@"Skip Knock"  tag:201 on:snap.skip_knocked to:self.aimStack];
+    [self addToggle:@"Skip Bot"    tag:202 on:snap.skip_bots    to:self.aimStack];
+    [self addSlider:@"FOV (°)"     tag:300 min:2.0f max:45.0f val:snap.aim_fov_deg to:self.aimStack];
+    [self addSlider:@"Smooth"      tag:301 min:1.0f max:15.0f val:snap.aim_smooth  to:self.aimStack];
+
+    [self addToggle:@"Angular Clamping"    tag:400 on:snap.antiban_clamping       to:self.guardStack];
+    [self addSlider:@"Write Interval (ms)" tag:401 min:50.0f max:200.0f val:(float)snap.write_interval_ms to:self.guardStack];
+
+    [root addArrangedSubview:self.espStack];
+    [root addArrangedSubview:self.aimStack];
+    [root addArrangedSubview:self.guardStack];
+}
+
+- (UIStackView *)makeSectionStack {
+    UIStackView *s = [[UIStackView alloc] init];
+    s.axis = UILayoutConstraintAxisVertical;
+    s.spacing = 7.0;
+    return s;
+}
+
+- (void)addToggle:(NSString *)title tag:(NSInteger)tag on:(BOOL)on to:(UIStackView *)stack {
+    UIStackView *row = [[UIStackView alloc] init];
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.distribution = UIStackViewDistributionEqualSpacing;
+    row.alignment = UIStackViewAlignmentCenter;
+
+    UILabel *lbl = [[UILabel alloc] init];
+    lbl.text = title;
+    lbl.font = [UIFont systemFontOfSize:12.5];
+    lbl.textColor = [UIColor colorWithWhite:0.90 alpha:1.0];
+
+    UISwitch *sw = [[UISwitch alloc] init];
+    sw.on = on;
+    sw.tag = tag;
+    sw.transform = CGAffineTransformMakeScale(0.82, 0.82);
+    [sw addTarget:self action:@selector(onSwitchChanged:) forControlEvents:UIControlEventValueChanged];
+
+    [row addArrangedSubview:lbl];
+    [row addArrangedSubview:sw];
+    [stack addArrangedSubview:row];
+}
+
+- (void)addSlider:(NSString *)title tag:(NSInteger)tag min:(float)min max:(float)max val:(float)val to:(UIStackView *)stack {
+    UIStackView *box = [[UIStackView alloc] init];
+    box.axis = UILayoutConstraintAxisVertical;
+    box.spacing = 2.0;
+
+    UILabel *lbl = [[UILabel alloc] init];
+    lbl.text = [NSString stringWithFormat:@"%@: %.1f", title, val];
+    lbl.font = [UIFont systemFontOfSize:11.5];
+    lbl.textColor = [UIColor colorWithWhite:0.75 alpha:1.0];
+    lbl.tag = tag + 1000;
+
+    UISlider *sl = [[UISlider alloc] init];
+    sl.minimumValue = min;
+    sl.maximumValue = max;
+    sl.value = val;
+    sl.tag = tag;
+    [sl addTarget:self action:@selector(onSliderChanged:) forControlEvents:UIControlEventValueChanged];
+
+    [box addArrangedSubview:lbl];
+    [box addArrangedSubview:sl];
+    [stack addArrangedSubview:box];
+}
+
+- (void)togglePanel {
+    self.panelCard.hidden = !self.panelCard.hidden;
+}
+
+- (void)onIconPan:(UIPanGestureRecognizer *)pan {
+    CGPoint delta = [pan translationInView:self.view];
+    CGPoint center = self.floatingIcon.center;
+    CGRect bounds = self.view.bounds;
+    CGFloat half = self.floatingIcon.bounds.size.width * 0.5;
+    center.x = fmax(half + 6.0, fmin(bounds.size.width - half - 6.0, center.x + delta.x));
+    center.y = fmax(half + 20.0, fmin(bounds.size.height - half - 20.0, center.y + delta.y));
+    self.floatingIcon.center = center;
+    [pan setTranslation:CGPointZero inView:self.view];
+}
+
+- (void)onTabChanged {
+    NSInteger idx = self.tabs.selectedSegmentIndex;
+    self.espStack.hidden = (idx != 0);
+    self.aimStack.hidden = (idx != 1);
+    self.guardStack.hidden = (idx != 2);
+}
+
+- (void)onSwitchChanged:(UISwitch *)sw {
+    pthread_mutex_lock(&g_cfg_lock);
+    switch (sw.tag) {
+        case 100: g_cfg.esp_enabled      = sw.on; break;
+        case 101: g_cfg.esp_boxes        = sw.on; break;
+        case 102: g_cfg.esp_lines        = sw.on; break;
+        case 103: g_cfg.esp_health       = sw.on; break;
+        case 104: g_cfg.esp_distance     = sw.on; break;
+        case 105: g_cfg.esp_names        = sw.on; break;
+        case 200: g_cfg.aim_enabled      = sw.on; break;
+        case 201: g_cfg.skip_knocked     = sw.on; break;
+        case 202: g_cfg.skip_bots        = sw.on; break;
+        case 400: g_cfg.antiban_clamping = sw.on; break;
+        default: break;
+    }
+    pthread_mutex_unlock(&g_cfg_lock);
+}
+
+- (void)onSliderChanged:(UISlider *)sl {
+    pthread_mutex_lock(&g_cfg_lock);
+    if (sl.tag == 300) g_cfg.aim_fov_deg = sl.value;
+    else if (sl.tag == 301) g_cfg.aim_smooth = sl.value;
+    else if (sl.tag == 401) g_cfg.write_interval_ms = (uint32_t)sl.value;
+    pthread_mutex_unlock(&g_cfg_lock);
+
+    UILabel *lbl = (UILabel *)[self.view viewWithTag:sl.tag + 1000];
+    if (lbl) {
+        NSString *prefix = (sl.tag == 300) ? @"FOV (°)" : (sl.tag == 301 ? @"Smooth" : @"Write Interval (ms)");
+        lbl.text = [NSString stringWithFormat:@"%@: %.1f", prefix, sl.value];
+    }
+}
+
+- (void)onAttachTapped {
+    if (g_attach_cb) {
+        g_attach_cb();
+    }
+}
+
+@end
+
+extern "C" void hud_panel_init(AppConfig initial_cfg, void (*on_attach_tap)(void)) {
+    pthread_mutex_lock(&g_cfg_lock);
+    g_cfg = initial_cfg;
+    g_attach_cb = on_attach_tap;
+    pthread_mutex_unlock(&g_cfg_lock);
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (g_hud_window) return;
+        CGRect bounds = [UIScreen mainScreen].bounds;
+        g_hud_window = [[FFVNPassthroughWindow alloc] initWithFrame:bounds];
+        g_hud_window.windowLevel = UIWindowLevelAlert + 101.0;
+        g_hud_window.backgroundColor = [UIColor clearColor];
+
+        g_hud_vc = [[FFVNHUDViewController alloc] init];
+        g_hud_window.rootViewController = g_hud_vc;
+        g_hud_window.hidden = NO;
+    });
+}
+
+extern "C" AppConfig hud_panel_get_config(void) {
+    pthread_mutex_lock(&g_cfg_lock);
+    AppConfig copy = g_cfg;
+    pthread_mutex_unlock(&g_cfg_lock);
+    return copy;
+}
+
+extern "C" void hud_panel_set_status(const char *text, bool is_attached) {
+    NSString *str = text ? [NSString stringWithUTF8String:text] : @"Standby";
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!g_hud_vc) return;
+        g_hud_vc.statusLabel.text = str;
+        g_hud_vc.statusLabel.textColor = is_attached ? [UIColor systemGreenColor] : [UIColor systemOrangeColor];
+        [g_hud_vc.attachButton setTitle:(is_attached ? @"Detach" : @"Attach to FreeFireVN") forState:UIControlStateNormal];
+    });
+}

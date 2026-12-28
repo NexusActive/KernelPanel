@@ -9,7 +9,7 @@ CFLAGS   := $(ARCH) $(SYSROOT) -O2 -Wall -Wextra -Iinclude -fobjc-arc
 LDFLAGS  := $(ARCH) $(SYSROOT) -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Metal
 
 SRCS_C   := src/kernel_mem.c src/math_w2s.c src/entity_loop.c src/aim_ctrl.c src/integrity_guard.c
-SRCS_MM  := src/esp_overlay.mm src/main.mm
+SRCS_MM  := src/esp_overlay.mm src/hud_panel.mm src/main.mm
 OBJS     := $(SRCS_C:.c=.o) $(SRCS_MM:.mm=.o)
 
 TARGET   := build/ffvn_kbridge
