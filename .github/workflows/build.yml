@@ -33,7 +33,7 @@ jobs:
             CC=clang \
             CXX=clang \
             SDK=/tmp/iPhoneOS16.5.sdk \
-            ARCH="-target arm64-apple-ios14.0" \
+            ARCH="-target arm64-apple-ios14.0 -D_DARWIN_C_SOURCE" \
             src/kernel_mem.o src/math_w2s.o src/entity_loop.o src/aim_ctrl.o src/integrity_guard.o src/esp_overlay.o src/main.o
           mkdir -p build
           ld64.lld -arch arm64 -platform_version ios 14.0 16.5 \
