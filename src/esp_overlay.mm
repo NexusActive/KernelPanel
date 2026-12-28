@@ -1,116 +1,34 @@
-// src/esp_overlay.mm — System-wide CAContext global overlay + UIWindow fallback (ARM64 iOS)
+// src/esp_overlay.mm — System-wide SBSAccessibilityWindowHostingController ESP overlay (ARM64 iOS)
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
+#include <dlfcn.h>
 #include <objc/message.h>
 #include <math.h>
 #include "types.h"
 
-static void draw_esp_contents(
-    CGContextRef cg,
-    CGFloat w,
-    CGFloat h,
-    const EntitySnapshot *entities,
-    uint32_t entityCount,
-    AppConfig config
-) {
-    if (!cg || !config.esp_enabled) return;
+static id g_window_hosting_ctrl = nil;
 
-    // Enemy counter pill at top-center
-    uint32_t visibleCount = 0;
-    if (entities) {
-        for (uint32_t i = 0; i < entityCount; i++) {
-            if (!entities[i].is_dead) visibleCount++;
+extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
+    if (!window) return;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        dlopen("/System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices", RTLD_NOW);
+        Class cls = NSClassFromString(@"SBSAccessibilityWindowHostingController");
+        if (cls) {
+            g_window_hosting_ctrl = [[cls alloc] init];
         }
-    }
-    NSString *cntText = [NSString stringWithFormat:@"%u", visibleCount];
-    NSDictionary *cntAttrs = @{
-        NSFontAttributeName: [UIFont monospacedSystemFontOfSize:13.0 weight:UIFontWeightBold],
-        NSForegroundColorAttributeName: (visibleCount > 0) ? [UIColor systemRedColor] : [UIColor whiteColor]
-    };
-    CGSize cntSize = [cntText sizeWithAttributes:cntAttrs];
-    CGRect pillRect = CGRectMake((w - cntSize.width - 16.0) * 0.5, 28.0, cntSize.width + 16.0, cntSize.height + 6.0);
-    CGContextSetFillColorWithColor(cg, [UIColor colorWithWhite:0.0 alpha:0.55].CGColor);
-    CGContextFillRect(cg, pillRect);
-    [cntText drawAtPoint:CGPointMake(pillRect.origin.x + 8.0, pillRect.origin.y + 3.0) withAttributes:cntAttrs];
+    });
+    if (!g_window_hosting_ctrl) return;
 
-    // Draw FOV circle when aimbot is enabled
-    if (config.aim_enabled) {
-        CGFloat fovRadius = (config.aim_fov_deg / 60.0f) * (h * 0.5f);
-        CGContextSetStrokeColorWithColor(cg, [UIColor colorWithWhite:1.0 alpha:0.45].CGColor);
-        CGContextSetLineWidth(cg, 1.2);
-        CGContextAddEllipseInRect(cg, CGRectMake(w * 0.5 - fovRadius, h * 0.5 - fovRadius, fovRadius * 2.0, fovRadius * 2.0));
-        CGContextStrokePath(cg);
-    }
-
-    if (!entities || entityCount == 0) return;
-
-    NSDictionary *labelAttrs = @{
-        NSFontAttributeName: [UIFont monospacedSystemFontOfSize:10.0 weight:UIFontWeightSemibold],
-        NSForegroundColorAttributeName: [UIColor whiteColor]
-    };
-
-    for (uint32_t i = 0; i < entityCount; i++) {
-        const EntitySnapshot &e = entities[i];
-        if (!e.on_screen || e.is_dead) continue;
-
-        CGFloat boxH = fabs(e.screen_root.y - e.screen_head.y) * 1.15;
-        if (boxH < 8.0) boxH = 8.0;
-        CGFloat boxW = boxH * 0.52;
-        CGFloat boxX = e.screen_head.x - boxW * 0.5;
-        CGFloat boxY = e.screen_head.y - boxH * 0.10;
-
-        UIColor *color = e.is_knocked ? [UIColor orangeColor]
-                        : (e.is_bot ? [UIColor cyanColor] : [UIColor redColor]);
-
-        if (config.esp_boxes) {
-            CGContextSetStrokeColorWithColor(cg, color.CGColor);
-            CGContextSetLineWidth(cg, 1.5);
-            CGContextStrokeRect(cg, CGRectMake(boxX, boxY, boxW, boxH));
-        }
-
-        if (config.esp_lines) {
-            CGContextSetStrokeColorWithColor(cg, [color colorWithAlphaComponent:0.55].CGColor);
-            CGContextSetLineWidth(cg, 1.0);
-            CGContextMoveToPoint(cg, w * 0.5, 0.0);
-            CGContextAddLineToPoint(cg, e.screen_head.x, boxY);
-            CGContextStrokePath(cg);
-        }
-
-        if (config.esp_health && e.max_hp > 0) {
-            float hpFrac = fmaxf(0.0f, fminf(1.0f, (float)e.hp / (float)e.max_hp));
-            CGFloat barX = boxX - 5.0;
-            CGContextSetFillColorWithColor(cg, [UIColor colorWithWhite:0.0 alpha:0.6].CGColor);
-            CGContextFillRect(cg, CGRectMake(barX, boxY, 3.0, boxH));
-            CGContextSetFillColorWithColor(cg, [UIColor greenColor].CGColor);
-            CGContextFillRect(cg, CGRectMake(barX, boxY + boxH * (1.0 - hpFrac), 3.0, boxH * hpFrac));
-        }
-
-        if (config.esp_names || config.esp_distance) {
-            NSString *tag = [NSString stringWithFormat:@"%s [%.0fm]",
-                             config.esp_names ? e.nickname : "",
-                             config.esp_distance ? e.distance : 0.0f];
-            [tag drawAtPoint:CGPointMake(boxX, boxY - 13.0) withAttributes:labelAttrs];
+    SEL ctxSel = sel_registerName("_contextId");
+    SEL regSel = sel_registerName("registerWindowWithContextID:atLevel:");
+    if ([window respondsToSelector:ctxSel] && [g_window_hosting_ctrl respondsToSelector:regSel]) {
+        uint32_t ctxId = ((uint32_t (*)(id, SEL))objc_msgSend)(window, ctxSel);
+        if (ctxId != 0) {
+            ((void (*)(id, SEL, uint32_t, double))objc_msgSend)(g_window_hosting_ctrl, regSel, ctxId, level);
         }
     }
 }
-
-@interface FFVNOverlayLayer : CALayer
-@property (nonatomic, assign) const EntitySnapshot *entities;
-@property (nonatomic, assign) uint32_t entityCount;
-@property (nonatomic, assign) AppConfig config;
-@end
-
-@implementation FFVNOverlayLayer
-
-- (void)drawInContext:(CGContextRef)ctx {
-    if (!ctx) return;
-    UIGraphicsPushContext(ctx);
-    draw_esp_contents(ctx, self.bounds.size.width, self.bounds.size.height,
-                      self.entities, self.entityCount, self.config);
-    UIGraphicsPopContext();
-}
-
-@end
 
 @interface FFVNOverlayView : UIView
 @property (nonatomic, assign) const EntitySnapshot *entities;
@@ -131,81 +49,100 @@ static void draw_esp_contents(
 }
 
 - (void)drawRect:(CGRect)rect {
-    draw_esp_contents(UIGraphicsGetCurrentContext(), rect.size.width, rect.size.height,
-                      self.entities, self.entityCount, self.config);
+    if (!self.config.esp_enabled) return;
+
+    CGContextRef cg = UIGraphicsGetCurrentContext();
+    if (!cg) return;
+
+    CGFloat w = rect.size.width;
+    CGFloat h = rect.size.height;
+
+    // Enemy counter pill at top-center
+    uint32_t visibleCount = 0;
+    if (self.entities) {
+        for (uint32_t i = 0; i < self.entityCount; i++) {
+            if (!self.entities[i].is_dead) visibleCount++;
+        }
+    }
+    NSString *cntText = [NSString stringWithFormat:@"%u", visibleCount];
+    NSDictionary *cntAttrs = @{
+        NSFontAttributeName: [UIFont monospacedSystemFontOfSize:13.0 weight:UIFontWeightBold],
+        NSForegroundColorAttributeName: (visibleCount > 0) ? [UIColor systemRedColor] : [UIColor whiteColor]
+    };
+    CGSize cntSize = [cntText sizeWithAttributes:cntAttrs];
+    CGRect pillRect = CGRectMake((w - cntSize.width - 16.0) * 0.5, 28.0, cntSize.width + 16.0, cntSize.height + 6.0);
+    CGContextSetFillColorWithColor(cg, [UIColor colorWithWhite:0.0 alpha:0.55].CGColor);
+    CGContextFillRect(cg, pillRect);
+    [cntText drawAtPoint:CGPointMake(pillRect.origin.x + 8.0, pillRect.origin.y + 3.0) withAttributes:cntAttrs];
+
+    // Draw FOV circle when aimbot is enabled
+    if (self.config.aim_enabled) {
+        CGFloat fovRadius = (self.config.aim_fov_deg / 60.0f) * (h * 0.5f);
+        CGContextSetStrokeColorWithColor(cg, [UIColor colorWithWhite:1.0 alpha:0.45].CGColor);
+        CGContextSetLineWidth(cg, 1.2);
+        CGContextAddEllipseInRect(cg, CGRectMake(w * 0.5 - fovRadius, h * 0.5 - fovRadius, fovRadius * 2.0, fovRadius * 2.0));
+        CGContextStrokePath(cg);
+    }
+
+    if (!self.entities || self.entityCount == 0) return;
+
+    NSDictionary *labelAttrs = @{
+        NSFontAttributeName: [UIFont monospacedSystemFontOfSize:10.0 weight:UIFontWeightSemibold],
+        NSForegroundColorAttributeName: [UIColor whiteColor]
+    };
+
+    for (uint32_t i = 0; i < self.entityCount; i++) {
+        const EntitySnapshot &e = self.entities[i];
+        if (!e.on_screen || e.is_dead) continue;
+
+        CGFloat boxH = fabs(e.screen_root.y - e.screen_head.y) * 1.15;
+        if (boxH < 8.0) boxH = 8.0;
+        CGFloat boxW = boxH * 0.52;
+        CGFloat boxX = e.screen_head.x - boxW * 0.5;
+        CGFloat boxY = e.screen_head.y - boxH * 0.10;
+
+        UIColor *color = e.is_knocked ? [UIColor orangeColor]
+                        : (e.is_bot ? [UIColor cyanColor] : [UIColor redColor]);
+
+        if (self.config.esp_boxes) {
+            CGContextSetStrokeColorWithColor(cg, color.CGColor);
+            CGContextSetLineWidth(cg, 1.5);
+            CGContextStrokeRect(cg, CGRectMake(boxX, boxY, boxW, boxH));
+        }
+
+        if (self.config.esp_lines) {
+            CGContextSetStrokeColorWithColor(cg, [color colorWithAlphaComponent:0.55].CGColor);
+            CGContextSetLineWidth(cg, 1.0);
+            CGContextMoveToPoint(cg, w * 0.5, 0.0);
+            CGContextAddLineToPoint(cg, e.screen_head.x, boxY);
+            CGContextStrokePath(cg);
+        }
+
+        if (self.config.esp_health && e.max_hp > 0) {
+            float hpFrac = fmaxf(0.0f, fminf(1.0f, (float)e.hp / (float)e.max_hp));
+            CGFloat barX = boxX - 5.0;
+            CGContextSetFillColorWithColor(cg, [UIColor colorWithWhite:0.0 alpha:0.6].CGColor);
+            CGContextFillRect(cg, CGRectMake(barX, boxY, 3.0, boxH));
+            CGContextSetFillColorWithColor(cg, [UIColor greenColor].CGColor);
+            CGContextFillRect(cg, CGRectMake(barX, boxY + boxH * (1.0 - hpFrac), 3.0, boxH * hpFrac));
+        }
+
+        if (self.config.esp_names || self.config.esp_distance) {
+            NSString *tag = [NSString stringWithFormat:@"%s [%.0fm]",
+                             self.config.esp_names ? e.nickname : "",
+                             self.config.esp_distance ? e.distance : 0.0f];
+            [tag drawAtPoint:CGPointMake(boxX, boxY - 13.0) withAttributes:labelAttrs];
+        }
+    }
 }
 
 @end
 
-static id g_global_context = nil;
-static FFVNOverlayLayer *g_global_layer = nil;
 static UIWindow *g_overlay_window = nil;
 static FFVNOverlayView *g_overlay_view = nil;
 
-static void update_global_layer_geometry(void) {
-    if (!g_global_layer) return;
-    UIScreen *scr = [UIScreen mainScreen];
-    CGFloat scale = scr.scale > 0.0 ? scr.scale : 2.0;
-    CGSize nativePx = scr.nativeBounds.size;
-    CGFloat portW = nativePx.width / scale;
-    CGFloat portH = nativePx.height / scale;
-    if (portW > portH) {
-        CGFloat tmp = portW; portW = portH; portH = tmp;
-    }
-    CGFloat landW = portH;
-    CGFloat landH = portW;
-
-    UIDeviceOrientation orient = [UIDevice currentDevice].orientation;
-    CGFloat angle = (orient == UIDeviceOrientationLandscapeRight) ? -M_PI_2 : M_PI_2;
-
-    g_global_layer.bounds = CGRectMake(0.0, 0.0, landW, landH);
-    g_global_layer.position = CGPointMake(portW * 0.5, portH * 0.5);
-    g_global_layer.affineTransform = CGAffineTransformMakeRotation(angle);
-    g_global_layer.contentsScale = scale;
-}
-
-static bool init_global_cacontext(void) {
-    Class caCtxCls = NSClassFromString(@"CAContext");
-    if (!caCtxCls) return false;
-
-    SEL remoteSel = NSSelectorFromString(@"remoteContextWithOptions:");
-    if (![caCtxCls respondsToSelector:remoteSel]) return false;
-
-    NSDictionary *opts = @{ @"displayName": @"LCD", @"displayId": @1 };
-    id ctx = ((id (*)(id, SEL, id))objc_msgSend)(caCtxCls, remoteSel, opts);
-    if (!ctx) {
-        ctx = ((id (*)(id, SEL, id))objc_msgSend)(caCtxCls, remoteSel, @{});
-    }
-    if (!ctx) return false;
-
-    SEL setLevelSel = NSSelectorFromString(@"setLevel:");
-    if ([ctx respondsToSelector:setLevelSel]) {
-        ((void (*)(id, SEL, float))objc_msgSend)(ctx, setLevelSel, 100000.0f);
-    }
-
-    FFVNOverlayLayer *layer = [FFVNOverlayLayer layer];
-    layer.backgroundColor = [UIColor clearColor].CGColor;
-    layer.opaque = NO;
-
-    g_global_context = ctx;
-    g_global_layer = layer;
-    update_global_layer_geometry();
-
-    SEL setLayerSel = NSSelectorFromString(@"setLayer:");
-    if ([ctx respondsToSelector:setLayerSel]) {
-        ((void (*)(id, SEL, id))objc_msgSend)(ctx, setLayerSel, layer);
-    }
-    [CATransaction flush];
-    return true;
-}
-
 extern "C" void esp_overlay_init(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (!g_global_context && init_global_cacontext()) {
-            [[UIDevice currentDevice] beginGeneratingDeviceOrientationNotifications];
-            return;
-        }
-
         if (g_overlay_window) return;
         CGRect bounds = [UIScreen mainScreen].bounds;
         if (@available(iOS 13.0, *)) {
@@ -235,32 +172,27 @@ extern "C" void esp_overlay_init(void) {
         vc.view = g_overlay_view;
         g_overlay_window.rootViewController = vc;
         g_overlay_window.hidden = NO;
+
+        ffvn_host_window_systemwide(g_overlay_window, 100000.0);
     });
 }
 
 extern "C" void esp_overlay_submit(const EntitySnapshot *entities, uint32_t count, AppConfig cfg) {
+    if (!g_overlay_view) return;
     static EntitySnapshot s_frame_buf[MAX_ENTITIES];
     uint32_t copy_cnt = (count > MAX_ENTITIES) ? MAX_ENTITIES : count;
     if (copy_cnt > 0 && entities) {
         memcpy(s_frame_buf, entities, copy_cnt * sizeof(EntitySnapshot));
     }
-
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (g_global_layer) {
-            [CATransaction begin];
-            [CATransaction setDisableActions:YES];
-            update_global_layer_geometry();
-            g_global_layer.entities = s_frame_buf;
-            g_global_layer.entityCount = copy_cnt;
-            g_global_layer.config = cfg;
-            [g_global_layer setNeedsDisplay];
-            [CATransaction commit];
-            [CATransaction flush];
-        } else if (g_overlay_view) {
-            g_overlay_view.entities = s_frame_buf;
-            g_overlay_view.entityCount = copy_cnt;
-            g_overlay_view.config = cfg;
-            [g_overlay_view setNeedsDisplay];
+        CGRect bounds = [UIScreen mainScreen].bounds;
+        if (!CGRectEqualToRect(g_overlay_window.frame, bounds)) {
+            g_overlay_window.frame = bounds;
+            g_overlay_view.frame = bounds;
         }
+        g_overlay_view.entities = s_frame_buf;
+        g_overlay_view.entityCount = copy_cnt;
+        g_overlay_view.config = cfg;
+        [g_overlay_view setNeedsDisplay];
     });
 }

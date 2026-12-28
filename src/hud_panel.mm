@@ -4,6 +4,8 @@
 #include "hud_panel.h"
 #include "offsets.h"
 
+extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level);
+
 @interface FFVNPassthroughWindow : UIWindow
 @end
 
@@ -305,6 +307,7 @@ extern "C" void hud_panel_init(AppConfig initial_cfg, void (*on_attach_tap)(void
         g_hud_vc = [[FFVNHUDViewController alloc] init];
         g_hud_window.rootViewController = g_hud_vc;
         g_hud_window.hidden = NO;
+        ffvn_host_window_systemwide(g_hud_window, 100001.0);
     });
 }
 
