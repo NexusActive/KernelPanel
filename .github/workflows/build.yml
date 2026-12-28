@@ -16,7 +16,7 @@ jobs:
       - name: Install toolchain (clang, lld, make, zip)
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld make zip curl xz-utils
+          sudo apt-get install -y clang lld make zip curl xz-utils libc++-dev
 
       - name: Download iPhoneOS 16.5 SDK & ldid
         run: |
@@ -30,10 +30,18 @@ jobs:
       - name: Build ARM64 binary
         run: |
           make \
+            CC=clang \
             CXX=clang \
             SDK=/tmp/iPhoneOS16.5.sdk \
             ARCH="-target arm64-apple-ios14.0" \
-            LDFLAGS="-target arm64-apple-ios14.0 -isysroot /tmp/iPhoneOS16.5.sdk -fuse-ld=lld -lobjc -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Metal"
+            src/kernel_mem.o src/math_w2s.o src/entity_loop.o src/aim_ctrl.o src/integrity_guard.o src/esp_overlay.o src/main.o
+          mkdir -p build
+          ld64.lld -arch arm64 -platform_version ios 14.0 16.5 \
+            -syslibroot /tmp/iPhoneOS16.5.sdk \
+            src/*.o \
+            -lSystem -lobjc -lc++ \
+            -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Metal \
+            -o build/ffvn_kbridge
 
       - name: Package & sign .tipa
         run: |
