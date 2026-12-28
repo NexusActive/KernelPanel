@@ -30,9 +30,10 @@ jobs:
       - name: Build ARM64 binary
         run: |
           make \
+            CXX=clang \
             SDK=/tmp/iPhoneOS16.5.sdk \
             ARCH="-target arm64-apple-ios14.0" \
-            LDFLAGS="-target arm64-apple-ios14.0 -isysroot /tmp/iPhoneOS16.5.sdk -fuse-ld=lld -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Metal"
+            LDFLAGS="-target arm64-apple-ios14.0 -isysroot /tmp/iPhoneOS16.5.sdk -fuse-ld=lld -lobjc -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Metal"
 
       - name: Package & sign .tipa
         run: |
