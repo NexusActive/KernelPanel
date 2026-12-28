@@ -8,6 +8,42 @@
 
 static id g_window_hosting_ctrl = nil;
 
+extern "C" void ffvn_apply_device_orientation(UIWindow *window, UIView *rootView) {
+    if (!window || !rootView) return;
+    UIScreen *scr = [UIScreen mainScreen];
+    CGFloat scale = scr.scale > 0.0 ? scr.scale : 2.0;
+    CGSize nativePx = scr.nativeBounds.size;
+    CGFloat portW = nativePx.width / scale;
+    CGFloat portH = nativePx.height / scale;
+    if (portW > portH) {
+        CGFloat tmp = portW; portW = portH; portH = tmp;
+    }
+
+    CGRect portFrame = CGRectMake(0.0, 0.0, portW, portH);
+    if (!CGRectEqualToRect(window.frame, portFrame)) {
+        window.frame = portFrame;
+    }
+
+    UIDeviceOrientation orient = [UIDevice currentDevice].orientation;
+    CGAffineTransform xf = CGAffineTransformIdentity;
+    CGRect viewBounds = portFrame;
+    if (orient == UIDeviceOrientationLandscapeLeft) {
+        viewBounds = CGRectMake(0.0, 0.0, portH, portW);
+        xf = CGAffineTransformMakeRotation(M_PI_2);
+    } else if (orient == UIDeviceOrientationLandscapeRight) {
+        viewBounds = CGRectMake(0.0, 0.0, portH, portW);
+        xf = CGAffineTransformMakeRotation(-M_PI_2);
+    }
+
+    if (!CGAffineTransformEqualToTransform(rootView.transform, xf)) {
+        rootView.transform = xf;
+    }
+    if (!CGRectEqualToRect(rootView.bounds, viewBounds)) {
+        rootView.bounds = viewBounds;
+    }
+    rootView.center = CGPointMake(portW * 0.5, portH * 0.5);
+}
+
 extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
     if (!window) return;
     static dispatch_once_t onceToken;
@@ -155,7 +191,19 @@ extern "C" void esp_overlay_init(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (g_overlay_window) {
             g_overlay_window.hidden = NO;
-            ffvn_host_window_systemwide(g_overlay_window, 100000.0);
+            [[UIDevice currentDevice] beginGeneratingDeviceOrientationNotifications];
+        ffvn_apply_device_orientation(g_overlay_window, g_overlay_view);
+        ffvn_host_window_systemwide(g_overlay_window, 100000.0);
+
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIDeviceOrientationDidChangeNotification
+                                                          object:nil
+                                                           queue:[NSOperationQueue mainQueue]
+                                                      usingBlock:^(NSNotification *note) {
+            (void)note;
+            if (g_overlay_window && g_overlay_view) {
+                ffvn_apply_device_orientation(g_overlay_window, g_overlay_view);
+            }
+        }];
             return;
         }
         CGRect bounds = [UIScreen mainScreen].bounds;
@@ -170,7 +218,19 @@ extern "C" void esp_overlay_init(void) {
         g_overlay_window.rootViewController = vc;
         g_overlay_window.hidden = NO;
 
+        [[UIDevice currentDevice] beginGeneratingDeviceOrientationNotifications];
+        ffvn_apply_device_orientation(g_overlay_window, g_overlay_view);
         ffvn_host_window_systemwide(g_overlay_window, 100000.0);
+
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIDeviceOrientationDidChangeNotification
+                                                          object:nil
+                                                           queue:[NSOperationQueue mainQueue]
+                                                      usingBlock:^(NSNotification *note) {
+            (void)note;
+            if (g_overlay_window && g_overlay_view) {
+                ffvn_apply_device_orientation(g_overlay_window, g_overlay_view);
+            }
+        }];
 
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
                                                           object:nil
@@ -179,7 +239,19 @@ extern "C" void esp_overlay_init(void) {
             (void)note;
             if (g_overlay_window) {
                 g_overlay_window.hidden = NO;
-                ffvn_host_window_systemwide(g_overlay_window, 100000.0);
+                [[UIDevice currentDevice] beginGeneratingDeviceOrientationNotifications];
+        ffvn_apply_device_orientation(g_overlay_window, g_overlay_view);
+        ffvn_host_window_systemwide(g_overlay_window, 100000.0);
+
+        [[NSNotificationCenter defaultCenter] addObserverForName:UIDeviceOrientationDidChangeNotification
+                                                          object:nil
+                                                           queue:[NSOperationQueue mainQueue]
+                                                      usingBlock:^(NSNotification *note) {
+            (void)note;
+            if (g_overlay_window && g_overlay_view) {
+                ffvn_apply_device_orientation(g_overlay_window, g_overlay_view);
+            }
+        }];
             }
         }];
     });
@@ -193,11 +265,7 @@ extern "C" void esp_overlay_submit(const EntitySnapshot *entities, uint32_t coun
         memcpy(s_frame_buf, entities, copy_cnt * sizeof(EntitySnapshot));
     }
     dispatch_async(dispatch_get_main_queue(), ^{
-        CGRect bounds = [UIScreen mainScreen].bounds;
-        if (!CGRectEqualToRect(g_overlay_window.frame, bounds)) {
-            g_overlay_window.frame = bounds;
-            g_overlay_view.frame = bounds;
-        }
+        ffvn_apply_device_orientation(g_overlay_window, g_overlay_view);
         g_overlay_view.entities = s_frame_buf;
         g_overlay_view.entityCount = copy_cnt;
         g_overlay_view.config = cfg;

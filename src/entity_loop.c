@@ -27,10 +27,8 @@ static Vec3 rotate_vec3_by_quat(float qx, float qy, float qz, float qw, Vec3 v) 
     return out;
 }
 
-static bool read_transform_pos(const KernelContext *ctx, uint64_t transform_obj, Vec3 *out_pos) {
-    if (transform_obj < 0x100000ULL || !out_pos) return false;
-    uint64_t tf_native = kmem_read_u64(ctx, transform_obj + OFF_UNITY_TF_INTERNAL_PTR);
-    if (tf_native < 0x100000ULL) return false;
+static bool read_native_transform_pos(const KernelContext *ctx, uint64_t tf_native, Vec3 *out_pos) {
+    if (tf_native < 0x100000ULL || !out_pos) return false;
 
     uint64_t hierarchy = kmem_read_u64(ctx, tf_native + OFF_UNITY_TF_HIERARCHY);
     int32_t  index     = (int32_t)kmem_read_u32(ctx, tf_native + OFF_UNITY_TF_INDEX);
@@ -71,6 +69,85 @@ static bool read_transform_pos(const KernelContext *ctx, uint64_t transform_obj,
 
     *out_pos = pos;
     return true;
+}
+
+static bool read_transform_pos(const KernelContext *ctx, uint64_t transform_obj, Vec3 *out_pos) {
+    if (transform_obj < 0x100000ULL || !out_pos) return false;
+    uint64_t tf_native = kmem_read_u64(ctx, transform_obj + OFF_UNITY_TF_INTERNAL_PTR);
+    return read_native_transform_pos(ctx, tf_native, out_pos);
+}
+
+static bool read_component_pos(const KernelContext *ctx, uint64_t comp_obj, Vec3 *out_pos) {
+    if (comp_obj < 0x100000ULL || !out_pos) return false;
+    uint64_t comp_native = kmem_read_u64(ctx, comp_obj + OFF_UNITY_OBJ_NATIVE_PTR);
+    if (comp_native < 0x100000ULL) return false;
+    uint64_t go = kmem_read_u64(ctx, comp_native + OFF_UNITY_COMP_GAMEOBJECT);
+    if (go < 0x100000ULL) return false;
+    uint64_t comp_arr = kmem_read_u64(ctx, go + OFF_UNITY_GO_COMPONENTS);
+    if (comp_arr < 0x100000ULL) return false;
+    // Component index 0 of a GameObject is always its native Transform*
+    uint64_t tf_native = kmem_read_u64(ctx, comp_arr + 0x08);
+    return read_native_transform_pos(ctx, tf_native, out_pos);
+}
+
+static uint64_t find_camera_on_gameobject(const KernelContext *ctx, uint64_t go, uint32_t cam_base_id, uint32_t cam_range) {
+    if (go < 0x100000ULL || cam_range == 0) return 0;
+    uint64_t comp_arr = kmem_read_u64(ctx, go + OFF_UNITY_GO_COMPONENTS);
+    uint32_t comp_cnt = kmem_read_u32(ctx, go + OFF_UNITY_GO_COMPONENT_COUNT);
+    if (comp_arr < 0x100000ULL || comp_cnt == 0 || comp_cnt > 64) return 0;
+
+    for (uint32_t i = 0; i < comp_cnt; i++) {
+        struct {
+            int32_t  type_id;
+            int32_t  pad;
+            uint64_t comp_ptr;
+        } entry;
+        if (!kmem_read(ctx, comp_arr + (uint64_t)i * sizeof(entry), &entry, sizeof(entry))) break;
+        if ((uint32_t)(entry.type_id - (int32_t)cam_base_id) < cam_range && entry.comp_ptr >= 0x100000ULL) {
+            return entry.comp_ptr;
+        }
+    }
+    return 0;
+}
+
+static uint64_t find_main_camera_from_gom(const KernelContext *ctx, uint32_t cam_base_id, uint32_t cam_range, Vec3 *out_cam_pos) {
+    uint64_t gom = kmem_read_u64(ctx, ctx->unity_framework_base + RVA_GAME_OBJECT_MANAGER);
+    if (gom < 0x100000ULL) return 0;
+
+    uint64_t buckets = kmem_read_u64(ctx, gom);
+    uint32_t mask    = kmem_read_u32(ctx, gom + 0x08);
+    if (buckets < 0x100000ULL || mask == 0) return 0;
+
+    // Exact Unity GOM tag=5 hash from 0x611788
+    uint32_t tag = 5;
+    uint32_t h = tag + (tag << 12) + 0x7ED55D16U;
+    h = (h ^ (h >> 19)) ^ 0xC761C23CU;
+    h = h + (h << 5);
+    h = (h + 0xE9F8CC1DU) ^ (0xACCF6200U + (h << 9));
+    h = h + (h << 3) + 0xFD7046C5U;
+    h = (h ^ (h >> 16)) ^ 0xB55A4F09U;
+
+    uint32_t bucket_idx = h & mask;
+    uint64_t bucket_addr = buckets + (uint64_t)bucket_idx * 0x18ULL;
+    // Scan bucket list for tag == 5
+    uint64_t list_head = kmem_read_u64(ctx, bucket_addr + 0x08);
+    if (list_head < 0x100000ULL) return 0;
+
+    uint64_t node = kmem_read_u64(ctx, list_head + 0x08);
+    for (int hop = 0; hop < 32 && node >= 0x100000ULL && node != list_head; hop++) {
+        uint64_t go = kmem_read_u64(ctx, node + 0x10);
+        uint64_t cam = find_camera_on_gameobject(ctx, go, cam_base_id, cam_range);
+        if (cam >= 0x100000ULL) {
+            if (out_cam_pos) {
+                uint64_t comp_arr = kmem_read_u64(ctx, go + OFF_UNITY_GO_COMPONENTS);
+                uint64_t tf_native = (comp_arr >= 0x100000ULL) ? kmem_read_u64(ctx, comp_arr + 0x08) : 0;
+                read_native_transform_pos(ctx, tf_native, out_cam_pos);
+            }
+            return cam;
+        }
+        node = kmem_read_u64(ctx, node + 0x08);
+    }
+    return 0;
 }
 
 static void read_player_hp(const KernelContext *ctx, uint64_t player_ptr, int32_t *out_hp, int32_t *out_max_hp) {
@@ -138,32 +215,19 @@ bool entity_resolve_frame_pointers(
     if (local_player < 0x100000ULL) return false;
     *out_local_player = local_player;
 
-    // Resolve MainCamera native pointer from LocalPlayer.MainCameraTransform
+    uint32_t cam_base_id = kmem_read_u32(ctx, ctx->unity_framework_base + RVA_UNITY_CAMERA_TYPE + OFF_UNITY_TYPE_BASE_ID);
+    uint32_t cam_range   = kmem_read_u32(ctx, ctx->unity_framework_base + RVA_UNITY_CAMERA_TYPE + OFF_UNITY_TYPE_RANGE);
+
+    // Resolve MainCamera native pointer from LocalPlayer.MainCameraTransform, with GOM tag=5 fallback
     uint64_t cam_tf = kmem_read_u64(ctx, local_player + OFF_PLAYER_MAIN_CAMERA_TF);
     if (cam_tf >= 0x100000ULL) {
         read_transform_pos(ctx, cam_tf, out_cam_pos);
         uint64_t tf_native = kmem_read_u64(ctx, cam_tf + OFF_UNITY_OBJ_NATIVE_PTR);
         uint64_t go = (tf_native >= 0x100000ULL) ? kmem_read_u64(ctx, tf_native + OFF_UNITY_COMP_GAMEOBJECT) : 0;
-        if (go >= 0x100000ULL) {
-            uint64_t comp_arr = kmem_read_u64(ctx, go + OFF_UNITY_GO_COMPONENTS);
-            uint32_t comp_cnt = kmem_read_u32(ctx, go + OFF_UNITY_GO_COMPONENT_COUNT);
-            uint32_t cam_base_id = kmem_read_u32(ctx, ctx->unity_framework_base + RVA_UNITY_CAMERA_TYPE + OFF_UNITY_TYPE_BASE_ID);
-            uint32_t cam_range   = kmem_read_u32(ctx, ctx->unity_framework_base + RVA_UNITY_CAMERA_TYPE + OFF_UNITY_TYPE_RANGE);
-            if (comp_arr >= 0x100000ULL && comp_cnt > 0 && comp_cnt <= 64 && cam_range > 0) {
-                for (uint32_t i = 0; i < comp_cnt; i++) {
-                    struct {
-                        int32_t  type_id;
-                        int32_t  pad;
-                        uint64_t comp_ptr;
-                    } entry;
-                    if (!kmem_read(ctx, comp_arr + (uint64_t)i * sizeof(entry), &entry, sizeof(entry))) break;
-                    if ((uint32_t)(entry.type_id - (int32_t)cam_base_id) < cam_range && entry.comp_ptr >= 0x100000ULL) {
-                        *out_native_cam = entry.comp_ptr;
-                        break;
-                    }
-                }
-            }
-        }
+        *out_native_cam = find_camera_on_gameobject(ctx, go, cam_base_id, cam_range);
+    }
+    if (*out_native_cam < 0x100000ULL) {
+        *out_native_cam = find_main_camera_from_gom(ctx, cam_base_id, cam_range, out_cam_pos);
     }
 
     // Read Match player dictionary (Dictionary<PlayerID, Player>)
@@ -258,8 +322,10 @@ uint32_t entity_collect_frame(
             continue;
         }
 
-        uint64_t tf_obj = kmem_read_u64(ctx, p + OFF_PLAYER_TRANSFORM_OBJ);
-        if (!read_transform_pos(ctx, tf_obj, &snap.root_pos)) continue;
+        if (!read_component_pos(ctx, p, &snap.root_pos)) {
+            uint64_t tf_obj = kmem_read_u64(ctx, p + OFF_PLAYER_TRANSFORM_OBJ);
+            if (!read_transform_pos(ctx, tf_obj, &snap.root_pos)) continue;
+        }
 
         snap.head_pos = snap.root_pos;
         snap.head_pos.y += snap.is_knocked ? 0.55f : 1.62f;
