@@ -188,10 +188,9 @@ static FFVNHUDViewController *g_hud_vc = nil;
     [self addSlider:@"FOV (°)"     tag:300 min:2.0f max:45.0f val:snap.aim_fov_deg to:self.aimStack];
     [self addSlider:@"Smooth"      tag:301 min:1.0f max:10.0f val:snap.aim_smooth  to:self.aimStack];
 
-    [self addToggle:@"Anti-Ban Guard"      tag:400 on:snap.antiban_clamping       to:self.guardStack];
     [self addToggle:@"Aim on Scope Only"   tag:403 on:snap.aim_ads_only           to:self.guardStack];
     [self addSlider:@"Write Interval (ms)" tag:401 min:16.0f max:150.0f val:(float)snap.write_interval_ms to:self.guardStack];
-    [self addSlider:@"Max Aim Step (°)"    tag:402 min:5.0f  max:45.0f  val:snap.max_aim_step_deg       to:self.guardStack];
+    [self addSlider:@"Max Aim Step (°)"    tag:402 min:5.0f  max:25.0f  val:snap.max_aim_step_deg       to:self.guardStack];
 
     UIButton *cleanLogsBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     cleanLogsBtn.backgroundColor = [UIColor colorWithRed:0.16 green:0.45 blue:0.68 alpha:1.0];
@@ -341,7 +340,6 @@ static FFVNHUDViewController *g_hud_vc = nil;
         case 201: g_cfg.skip_knocked     = sw.on; break;
         case 202: g_cfg.skip_bots        = sw.on; break;
         case 203: g_cfg.visible_only     = sw.on; break;
-        case 400: g_cfg.antiban_clamping = sw.on; break;
         case 403: g_cfg.aim_ads_only     = sw.on; break;
         default: break;
     }
@@ -467,7 +465,7 @@ static void kill_proc_by_name(const char *proc_name) {
     self.statusLabel.textColor = [UIColor systemGreenColor];
 }
 
-- (void)onCleanLogsTapped {
+static int clean_report_logs_internal(void) {
     int removed = 0;
     dlopen("/System/Library/Frameworks/MobileCoreServices.framework/MobileCoreServices", RTLD_NOW);
     Class proxyCls = NSClassFromString(@"LSApplicationProxy");
@@ -505,6 +503,15 @@ static void kill_proc_by_name(const char *proc_name) {
             }
         }
     }
+    return removed;
+}
+
+extern "C" void ffvn_auto_clean_logs(void) {
+    clean_report_logs_internal();
+}
+
+- (void)onCleanLogsTapped {
+    int removed = clean_report_logs_internal();
     self.statusLabel.text = [NSString stringWithFormat:@"Logs Cleaned (%d)", removed];
     self.statusLabel.textColor = [UIColor systemGreenColor];
 }

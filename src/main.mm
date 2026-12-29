@@ -49,6 +49,7 @@ void     antiban_reset_state(void);
 
 void esp_overlay_init(void);
 void esp_overlay_submit(const EntitySnapshot *entities, uint32_t count, AppConfig cfg);
+void ffvn_auto_clean_logs(void);
 }
 
 static pthread_mutex_t g_ctx_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -129,6 +130,7 @@ static void on_attach_toggle(void) {
     if (ok) {
         g_ctx = new_ctx;
         antiban_reset_state();
+        ffvn_auto_clean_logs();
         char buf[32];
         snprintf(buf, sizeof(buf), "PID %d", g_ctx.pid);
         pthread_mutex_unlock(&g_ctx_lock);
@@ -169,6 +171,7 @@ static void start_worker_if_needed(void) {
                     ctx = g_ctx;
                     pthread_mutex_unlock(&g_ctx_lock);
                     antiban_reset_state();
+                    ffvn_auto_clean_logs();
                     char buf[32];
                     snprintf(buf, sizeof(buf), "PID %d", ctx.pid);
                     hud_panel_set_status(buf, true);

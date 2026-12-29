@@ -67,10 +67,8 @@ void aim_ctrl_tick(
     const EntitySnapshot *target = select_best_target(entities, count, cfg, screen_w, screen_h);
     if (!target) return;
 
-    if (cfg->antiban_clamping) {
-        if (!antiban_allow_target_switch(target->player_ptr, now_ms)) return;
-        if (!antiban_allow_write(now_ms, cfg->write_interval_ms)) return;
-    }
+    if (!antiban_allow_target_switch(target->player_ptr, now_ms)) return;
+    if (!antiban_allow_write(now_ms, cfg->write_interval_ms)) return;
 
     Vec3 aim_pos = target->head_pos;
     if (cfg->aim_bone == BONE_NECK)       aim_pos = target->neck_pos;
@@ -87,27 +85,22 @@ void aim_ctrl_tick(
     if (dot > 1.0f) dot = 1.0f;
     float err_deg = 2.0f * acosf(dot) * RAD2DEG;
 
-    // Deadzone: skip unnecessary writes once crosshair is already within 0.35°
-    if (cfg->antiban_clamping && err_deg < 0.35f) {
+    // Always-on deadzone & sanity cap (0.35° .. 45°) to avoid anomalous snap telemetry
+    if (err_deg < 0.35f || err_deg > 45.0f) {
         return;
     }
 
     float t = (cfg->aim_smooth <= 1.1f) ? 1.0f : (1.0f / cfg->aim_smooth);
-    float max_step = cfg->antiban_clamping ? cfg->max_aim_step_deg : 180.0f;
+    float max_step = (cfg->max_aim_step_deg > 0.5f && cfg->max_aim_step_deg <= 25.0f) ? cfg->max_aim_step_deg : 8.0f;
 
     Quat next_rot = math_nlerp_clamped(current, desired, t, max_step);
-    if (cfg->antiban_clamping) {
-        // Organic breathing sway + non-periodic micro-humanization
-        float sway = sinf((float)now_ms * 0.0045f) * 0.00045f;
-        next_rot.x += sway + antiban_next_jitter(0.00055f);
-        next_rot.y += antiban_next_jitter(0.00055f);
-        float n = sqrtf(next_rot.x * next_rot.x + next_rot.y * next_rot.y + next_rot.z * next_rot.z + next_rot.w * next_rot.w);
-        if (n > 1e-6f) {
-            next_rot.x /= n; next_rot.y /= n; next_rot.z /= n; next_rot.w /= n;
-        }
-        kmem_write(ctx, local_player_ptr + OFF_PLAYER_AIM_ROTATION_NET, &next_rot, sizeof(Quat));
-    } else {
-        kmem_write(ctx, local_player_ptr + OFF_PLAYER_AIM_ROTATION_NET, &next_rot, sizeof(Quat));
-        kmem_write(ctx, local_player_ptr + OFF_PLAYER_CURRENT_AIM_ROT, &next_rot, sizeof(Quat));
+    // Always-on organic breathing sway + non-periodic micro-humanization
+    float sway = sinf((float)now_ms * 0.0045f) * 0.00045f;
+    next_rot.x += sway + antiban_next_jitter(0.00055f);
+    next_rot.y += antiban_next_jitter(0.00055f);
+    float n = sqrtf(next_rot.x * next_rot.x + next_rot.y * next_rot.y + next_rot.z * next_rot.z + next_rot.w * next_rot.w);
+    if (n > 1e-6f) {
+        next_rot.x /= n; next_rot.y /= n; next_rot.z /= n; next_rot.w /= n;
     }
+    kmem_write(ctx, local_player_ptr + OFF_PLAYER_AIM_ROTATION_NET, &next_rot, sizeof(Quat));
 }
