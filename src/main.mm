@@ -150,11 +150,31 @@ static void start_worker_if_needed(void) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         EntitySnapshot snapshots[MAX_ENTITIES];
         uint64_t player_ptrs[MAX_ENTITIES];
+        uint32_t frame_tick = 0;
 
         for (;;) {
+            frame_tick++;
             pthread_mutex_lock(&g_ctx_lock);
             KernelContext ctx = g_ctx;
             pthread_mutex_unlock(&g_ctx_lock);
+
+            // Auto-attach every ~1.5s if not currently attached
+            if (!ctx.attached && (frame_tick % 90 == 1)) {
+                KernelContext new_ctx;
+                if (kmem_attach(&new_ctx, "FreeFireVN") && antiban_verify_unity_header(&new_ctx)) {
+                    pthread_mutex_lock(&g_ctx_lock);
+                    g_ctx = new_ctx;
+                    ctx = g_ctx;
+                    pthread_mutex_unlock(&g_ctx_lock);
+                    antiban_reset_state();
+                    char buf[32];
+                    snprintf(buf, sizeof(buf), "PID %d", ctx.pid);
+                    hud_panel_set_status(buf, true);
+                } else {
+                    kmem_detach(&new_ctx);
+                }
+            }
+
             AppConfig cfg = hud_panel_get_config();
 
             CGSize screen = [UIScreen mainScreen].bounds.size;
@@ -173,18 +193,32 @@ static void start_worker_if_needed(void) {
                 Vec3 cam_pos = {0, 0, 0};
                 uint32_t ptr_count = 0;
                 Matrix4x4 vp;
+                bool has_vp = false;
 
                 if (entity_resolve_frame_pointers(
                         &ctx, &local_player_ptr, &native_cam, &cam_pos,
-                        player_ptrs, MAX_ENTITIES, &ptr_count) &&
-                    entity_read_native_camera_vp(&ctx, native_cam, &vp)) {
+                        player_ptrs, MAX_ENTITIES, &ptr_count)) {
+                    if (native_cam >= 0x100000ULL) {
+                        has_vp = entity_read_native_camera_vp(&ctx, native_cam, &vp);
+                    }
                     uint32_t count = entity_collect_frame(
                         &ctx, player_ptrs, ptr_count, local_player_ptr,
-                        &vp, cam_pos, screen_w, screen_h, snapshots, MAX_ENTITIES
+                        has_vp ? &vp : NULL, cam_pos, screen_w, screen_h, snapshots, MAX_ENTITIES
                     );
                     esp_overlay_submit(snapshots, count, cfg);
-                    aim_ctrl_tick(&ctx, local_player_ptr, cam_pos, snapshots, count, &cfg, screen_w, screen_h, antiban_now_ms());
+                    if (has_vp) {
+                        aim_ctrl_tick(&ctx, local_player_ptr, cam_pos, snapshots, count, &cfg, screen_w, screen_h, antiban_now_ms());
+                    }
+                    if (frame_tick % 30 == 0) {
+                        char sbuf[48];
+                        snprintf(sbuf, sizeof(sbuf), "PID %d P:%u E:%u %s", ctx.pid, ptr_count, count, has_vp ? "CAM" : "NoCam");
+                        hud_panel_set_status(sbuf, true);
+                    }
                     submitted = true;
+                } else if (frame_tick % 30 == 0) {
+                    char sbuf[48];
+                    snprintf(sbuf, sizeof(sbuf), "PID %d (Lobby)", ctx.pid);
+                    hud_panel_set_status(sbuf, true);
                 }
             }
             if (!submitted) {

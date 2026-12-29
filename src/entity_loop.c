@@ -118,7 +118,7 @@ static uint64_t find_main_camera_from_gom(const KernelContext *ctx, uint32_t cam
     uint32_t mask    = kmem_read_u32(ctx, gom + 0x08);
     if (buckets < 0x100000ULL || mask == 0) return 0;
 
-    // Exact Unity GOM tag=5 hash from 0x611788
+    // Exact Unity GOM dense_hash_map<int, ListNode> lookup (0x611788)
     uint32_t tag = 5;
     uint32_t h = tag + (tag << 12) + 0x7ED55D16U;
     h = (h ^ (h >> 19)) ^ 0xC761C23CU;
@@ -127,10 +127,22 @@ static uint64_t find_main_camera_from_gom(const KernelContext *ctx, uint32_t cam
     h = h + (h << 3) + 0xFD7046C5U;
     h = (h ^ (h >> 16)) ^ 0xB55A4F09U;
 
-    uint32_t bucket_idx = h & mask;
-    uint64_t bucket_addr = buckets + (uint64_t)bucket_idx * 0x18ULL;
-    // Scan bucket list for tag == 5
-    uint64_t list_head = kmem_read_u64(ctx, bucket_addr + 0x08);
+    uint32_t want_hash = h & 0xFFFFFFFCU;
+    uint32_t probe = h & mask;
+    uint64_t list_head = 0;
+    for (uint32_t step = 0; step < 64; step++) {
+        uint64_t entry_addr = buckets + (uint64_t)probe * 3ULL;
+        uint32_t eh = kmem_read_u32(ctx, entry_addr + 0x00);
+        if (eh == 0xFFFFFFFFU) break;
+        if (eh == want_hash) {
+            uint32_t etag = kmem_read_u32(ctx, entry_addr + 0x08);
+            if (etag == tag) {
+                list_head = kmem_read_u64(ctx, entry_addr + 0x10);
+                break;
+            }
+        }
+        probe = (probe + 8U) & mask;
+    }
     if (list_head < 0x100000ULL) return 0;
 
     uint64_t node = kmem_read_u64(ctx, list_head + 0x08);
@@ -255,7 +267,7 @@ bool entity_resolve_frame_pointers(
         }
     }
     *out_player_count = out_i;
-    return (*out_native_cam >= 0x100000ULL);
+    return (*out_local_player >= 0x100000ULL);
 }
 
 bool entity_read_native_camera_vp(const KernelContext *ctx, uint64_t native_cam, Matrix4x4 *out_vp) {
@@ -287,7 +299,7 @@ uint32_t entity_collect_frame(
     EntitySnapshot *out_list,
     uint32_t max_out
 ) {
-    if (!ctx || !ctx->attached || !player_ptrs || !out_list || !vp) return 0;
+    if (!ctx || !ctx->attached || !player_ptrs || !out_list) return 0;
 
     uint32_t local_team = 0;
     if (local_player_ptr >= 0x100000ULL) {
@@ -341,8 +353,11 @@ uint32_t entity_collect_frame(
             snprintf(snap.nickname, sizeof(snap.nickname), "%s", snap.is_bot ? "BOT" : "PLAYER");
         }
 
-        bool ok_root = math_world_to_screen(vp, snap.root_pos, screen_w, screen_h, &snap.screen_root);
-        bool ok_head = math_world_to_screen(vp, snap.head_pos, screen_w, screen_h, &snap.screen_head);
+        bool ok_root = false, ok_head = false;
+        if (vp) {
+            ok_root = math_world_to_screen(vp, snap.root_pos, screen_w, screen_h, &snap.screen_root);
+            ok_head = math_world_to_screen(vp, snap.head_pos, screen_w, screen_h, &snap.screen_head);
+        }
         snap.on_screen = (ok_root && ok_head);
 
         out_list[count++] = snap;
