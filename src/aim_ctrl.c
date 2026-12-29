@@ -107,13 +107,13 @@ void aim_ctrl_tick(
     if (dot > 1.0f) dot = 1.0f;
     float err_deg = 2.0f * acosf(dot) * RAD2DEG;
 
-    // Always-on deadzone & sanity cap (0.35° .. 45°) to avoid anomalous snap telemetry
-    if (err_deg < 0.35f || err_deg > 45.0f) {
+    // Always-on deadzone & sanity cap (0.50° .. 35°) to avoid anomalous snap telemetry
+    if (err_deg < 0.50f || err_deg > 35.0f) {
         return;
     }
 
     float t = (cfg->aim_smooth <= 1.1f) ? 1.0f : (1.0f / cfg->aim_smooth);
-    float max_step = (cfg->max_aim_step_deg > 0.5f && cfg->max_aim_step_deg <= 25.0f) ? cfg->max_aim_step_deg : 8.0f;
+    float max_step = (cfg->max_aim_step_deg > 0.5f && cfg->max_aim_step_deg <= 15.0f) ? cfg->max_aim_step_deg : 6.0f;
 
     Quat next_rot = math_nlerp_clamped(current, desired, t, max_step);
     // Always-on organic breathing sway + non-periodic micro-humanization

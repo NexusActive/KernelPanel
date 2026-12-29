@@ -196,6 +196,24 @@ static bool read_player_visible(const KernelContext *ctx, uint64_t player_ptr) {
     return (mode == 1U) ? (mask != 0U) : (mask == 0xFFFFFFFFU);
 }
 
+static uint8_t read_datapool_u8(const KernelContext *ctx, uint64_t player_ptr, uint32_t idx) {
+    uint64_t pool = kmem_read_u64(ctx, player_ptr + OFF_PLAYER_DATA_POOL);
+    if (pool < 0x100000ULL) return 0;
+    uint64_t datas = kmem_read_u64(ctx, pool + OFF_DATAPOOL_DATAS);
+    if (datas < 0x100000ULL) return 0;
+    uint32_t arr_len = kmem_read_u32(ctx, datas + OFF_ARRAY_LENGTH);
+    if (idx >= arr_len || arr_len > 1024) return 0;
+    uint64_t entry = kmem_read_u64(ctx, datas + OFF_ARRAY_DATA + (uint64_t)idx * 8ULL);
+    if (entry < 0x100000ULL) return 0;
+    uint64_t raw = kmem_read_u64(ctx, entry + OFF_DATAPOOL_ENTRY_VALUE);
+    if (raw >= 0x100000ULL && raw < 0x0000800000000000ULL) {
+        uint8_t b = 0;
+        kmem_read(ctx, raw, &b, 1);
+        return b;
+    }
+    return (uint8_t)(raw & 0xFFULL);
+}
+
 static int32_t read_datapool_i32(const KernelContext *ctx, uint64_t player_ptr, uint32_t idx) {
     uint64_t pool = kmem_read_u64(ctx, player_ptr + OFF_PLAYER_DATA_POOL);
     if (pool < 0x100000ULL) return 0;
@@ -326,9 +344,9 @@ uint32_t entity_collect_frame(
 ) {
     if (!ctx || !ctx->attached || !player_ptrs || !out_list) return 0;
 
-    int32_t local_team = 0;
+    uint8_t local_team = 0;
     if (local_player_ptr >= 0x100000ULL) {
-        local_team = read_datapool_i32(ctx, local_player_ptr, DATAPOOL_IDX_TEAM_ID);
+        local_team = read_datapool_u8(ctx, local_player_ptr, DATAPOOL_IDX_TEAM_ID);
     }
 
     uint32_t count = 0;
@@ -339,7 +357,7 @@ uint32_t entity_collect_frame(
         EntitySnapshot snap;
         memset(&snap, 0, sizeof(snap));
         snap.player_ptr = p;
-        int32_t p_team = read_datapool_i32(ctx, p, DATAPOOL_IDX_TEAM_ID);
+        uint8_t p_team = read_datapool_u8(ctx, p, DATAPOOL_IDX_TEAM_ID);
         snap.team_id = (uint32_t)p_team;
         snap.is_teammate = (local_team >= 1 && p_team == local_team);
         if (snap.is_teammate) continue;
