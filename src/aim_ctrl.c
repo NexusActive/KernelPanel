@@ -1,12 +1,14 @@
-// src/aim_ctrl.c — FOV-gated smoothed targeting controller with visibility check & bone selection
+// src/aim_ctrl.c — FOV-gated smoothed targeting controller with visibility check, bone selection & anti-ban guard
 #include "kernel_mem.h"
 #include "offsets.h"
 #include "types.h"
 #include <math.h>
 
-extern Quat math_look_rotation(Vec3 from, Vec3 to);
-extern Quat math_nlerp_clamped(Quat cur, Quat target, float t, float max_step_deg);
-extern bool antiban_allow_write(uint64_t now_ms, uint32_t min_interval_ms);
+extern Quat  math_look_rotation(Vec3 from, Vec3 to);
+extern Quat  math_nlerp_clamped(Quat cur, Quat target, float t, float max_step_deg);
+extern bool  antiban_allow_write(uint64_t now_ms, uint32_t min_interval_ms);
+extern bool  antiban_allow_target_switch(uint64_t target_ptr, uint64_t now_ms);
+extern float antiban_next_jitter(float scale);
 
 static const EntitySnapshot *select_best_target(
     const EntitySnapshot *entities,
@@ -58,8 +60,9 @@ void aim_ctrl_tick(
     const EntitySnapshot *target = select_best_target(entities, count, cfg, screen_w, screen_h);
     if (!target) return;
 
-    if (cfg->antiban_clamping && !antiban_allow_write(now_ms, cfg->write_interval_ms)) {
-        return;
+    if (cfg->antiban_clamping) {
+        if (!antiban_allow_target_switch(target->player_ptr, now_ms)) return;
+        if (!antiban_allow_write(now_ms, cfg->write_interval_ms)) return;
     }
 
     Vec3 aim_pos = target->head_pos;
@@ -78,10 +81,9 @@ void aim_ctrl_tick(
 
     Quat next_rot = math_nlerp_clamped(current, desired, t, max_step);
     if (cfg->antiban_clamping) {
-        // Subtle humanization micro-jitter so consecutive frames are not bit-identical
-        float j = ((float)(now_ms % 7U) - 3.0f) * 0.00025f;
-        next_rot.x += j;
-        next_rot.y -= j;
+        // Organic non-periodic micro-humanization
+        next_rot.x += antiban_next_jitter(0.00065f);
+        next_rot.y += antiban_next_jitter(0.00065f);
         float n = sqrtf(next_rot.x * next_rot.x + next_rot.y * next_rot.y + next_rot.z * next_rot.z + next_rot.w * next_rot.w);
         if (n > 1e-6f) {
             next_rot.x /= n; next_rot.y /= n; next_rot.z /= n; next_rot.w /= n;

@@ -178,6 +178,17 @@ static FFVNHUDViewController *g_hud_vc = nil;
 
     [self addToggle:@"Anti-Ban Guard"      tag:400 on:snap.antiban_clamping       to:self.guardStack];
     [self addSlider:@"Write Interval (ms)" tag:401 min:16.0f max:150.0f val:(float)snap.write_interval_ms to:self.guardStack];
+    [self addSlider:@"Max Aim Step (°)"    tag:402 min:5.0f  max:45.0f  val:snap.max_aim_step_deg       to:self.guardStack];
+
+    UIButton *cleanLogsBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    cleanLogsBtn.backgroundColor = [UIColor colorWithRed:0.16 green:0.45 blue:0.68 alpha:1.0];
+    [cleanLogsBtn setTitle:@"Clean Report Logs" forState:UIControlStateNormal];
+    [cleanLogsBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    cleanLogsBtn.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+    cleanLogsBtn.layer.cornerRadius = 8.0;
+    [cleanLogsBtn.heightAnchor constraintEqualToConstant:30.0].active = YES;
+    [cleanLogsBtn addTarget:self action:@selector(onCleanLogsTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.guardStack addArrangedSubview:cleanLogsBtn];
 
     UIButton *resetGuestBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     resetGuestBtn.backgroundColor = [UIColor colorWithRed:0.75 green:0.18 blue:0.22 alpha:1.0];
@@ -298,11 +309,12 @@ static FFVNHUDViewController *g_hud_vc = nil;
     if (sl.tag == 300) g_cfg.aim_fov_deg = sl.value;
     else if (sl.tag == 301) g_cfg.aim_smooth = sl.value;
     else if (sl.tag == 401) g_cfg.write_interval_ms = (uint32_t)sl.value;
+    else if (sl.tag == 402) g_cfg.max_aim_step_deg = sl.value;
     pthread_mutex_unlock(&g_cfg_lock);
 
     UILabel *lbl = (UILabel *)[self.view viewWithTag:sl.tag + 1000];
     if (lbl) {
-        NSString *prefix = (sl.tag == 300) ? @"FOV (°)" : (sl.tag == 301 ? @"Smooth" : @"Write Interval (ms)");
+        NSString *prefix = (sl.tag == 300) ? @"FOV (°)" : (sl.tag == 301 ? @"Smooth" : (sl.tag == 402 ? @"Max Aim Step (°)" : @"Write Interval (ms)"));
         lbl.text = [NSString stringWithFormat:@"%@: %.1f", prefix, sl.value];
     }
 }
@@ -403,6 +415,48 @@ static void clean_guest_prefs_at_dir(NSURL *containerURL) {
     }
 
     self.statusLabel.text = [NSString stringWithFormat:@"Guest Reset (%d)", deletedKeychain];
+    self.statusLabel.textColor = [UIColor systemGreenColor];
+}
+
+- (void)onCleanLogsTapped {
+    int removed = 0;
+    dlopen("/System/Library/Frameworks/MobileCoreServices.framework/MobileCoreServices", RTLD_NOW);
+    Class proxyCls = NSClassFromString(@"LSApplicationProxy");
+    SEL proxySel = sel_registerName("applicationProxyForIdentifier:");
+    if (proxyCls && [proxyCls respondsToSelector:proxySel]) {
+        id proxy = ((id (*)(id, SEL, id))objc_msgSend)(proxyCls, proxySel, @FFVN_BUNDLE_ID);
+        SEL dataSel = sel_registerName("dataContainerURL");
+        if (proxy && [proxy respondsToSelector:dataSel]) {
+            NSURL *dataURL = ((id (*)(id, SEL))objc_msgSend)(proxy, dataSel);
+            if (dataURL) {
+                NSFileManager *fm = [NSFileManager defaultManager];
+                NSArray<NSString *> *relDirs = @[
+                    @"tmp",
+                    @"Library/Caches/com.crashlytics.data",
+                    @"Library/Caches/CrashReporter",
+                    @"Library/Application Support/CrashReporter"
+                ];
+                for (NSString *rel in relDirs) {
+                    NSURL *dir = [dataURL URLByAppendingPathComponent:rel];
+                    NSArray<NSURL *> *items = [fm contentsOfDirectoryAtURL:dir includingPropertiesForKeys:nil options:0 error:nil];
+                    for (NSURL *item in items) {
+                        if ([fm removeItemAtURL:item error:nil]) removed++;
+                    }
+                }
+                NSURL *docs = [dataURL URLByAppendingPathComponent:@"Documents"];
+                NSArray<NSURL *> *docItems = [fm contentsOfDirectoryAtURL:docs includingPropertiesForKeys:nil options:0 error:nil];
+                for (NSURL *f in docItems) {
+                    NSString *ext = f.pathExtension.lowercaseString;
+                    NSString *nm  = f.lastPathComponent.lowercaseString;
+                    if ([ext isEqualToString:@"log"] || [ext isEqualToString:@"dmp"] ||
+                        [nm containsString:@"crash"] || [nm containsString:@"report"] || [nm containsString:@"tss"]) {
+                        if ([fm removeItemAtURL:f error:nil]) removed++;
+                    }
+                }
+            }
+        }
+    }
+    self.statusLabel.text = [NSString stringWithFormat:@"Logs Cleaned (%d)", removed];
     self.statusLabel.textColor = [UIColor systemGreenColor];
 }
 
