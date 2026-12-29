@@ -170,22 +170,7 @@ static uint64_t find_main_camera_from_gom(const KernelContext *ctx, uint32_t cam
 
 bool entity_read_local_is_sighting(const KernelContext *ctx, uint64_t local_player_ptr) {
     if (!ctx || !ctx->attached || local_player_ptr < 0x100000ULL) return false;
-    uint64_t pool = kmem_read_u64(ctx, local_player_ptr + OFF_PLAYER_DATA_POOL);
-    if (pool < 0x100000ULL) return false;
-    uint64_t datas = kmem_read_u64(ctx, pool + OFF_DATAPOOL_DATAS);
-    if (datas < 0x100000ULL) return false;
-    uint32_t arr_len = kmem_read_u32(ctx, datas + OFF_ARRAY_LENGTH);
-    if (arr_len <= DATAPOOL_IDX_IS_SIGHTING || arr_len > 1024) return false;
-    uint64_t entry = kmem_read_u64(ctx, datas + OFF_ARRAY_DATA + (uint64_t)DATAPOOL_IDX_IS_SIGHTING * 8ULL);
-    if (entry < 0x100000ULL) return false;
-    uint64_t raw = kmem_read_u64(ctx, entry + OFF_DATAPOOL_ENTRY_VALUE);
-    uint8_t val = 0;
-    if (raw >= 0x100000ULL && raw < 0x0000800000000000ULL) {
-        kmem_read(ctx, raw, &val, 1);
-    } else {
-        val = (uint8_t)(raw & 0xFFULL);
-    }
-    return (val != 0);
+    return (read_datapool_u8(ctx, local_player_ptr, DATAPOOL_IDX_IS_SIGHTING) != 0);
 }
 
 static bool read_player_visible(const KernelContext *ctx, uint64_t player_ptr) {
@@ -205,13 +190,9 @@ static uint8_t read_datapool_u8(const KernelContext *ctx, uint64_t player_ptr, u
     if (idx >= arr_len || arr_len > 1024) return 0;
     uint64_t entry = kmem_read_u64(ctx, datas + OFF_ARRAY_DATA + (uint64_t)idx * 8ULL);
     if (entry < 0x100000ULL) return 0;
-    uint64_t raw = kmem_read_u64(ctx, entry + OFF_DATAPOOL_ENTRY_VALUE);
-    if (raw >= 0x100000ULL && raw < 0x0000800000000000ULL) {
-        uint8_t b = 0;
-        kmem_read(ctx, raw, &b, 1);
-        return b;
-    }
-    return (uint8_t)(raw & 0xFFULL);
+    uint8_t b = 0;
+    kmem_read(ctx, entry + OFF_DATAPOOL_ENTRY_VALUE, &b, 1);
+    return b;
 }
 
 static int32_t read_datapool_i32(const KernelContext *ctx, uint64_t player_ptr, uint32_t idx) {
@@ -223,11 +204,7 @@ static int32_t read_datapool_i32(const KernelContext *ctx, uint64_t player_ptr, 
     if (idx >= arr_len || arr_len > 1024) return 0;
     uint64_t entry = kmem_read_u64(ctx, datas + OFF_ARRAY_DATA + (uint64_t)idx * 8ULL);
     if (entry < 0x100000ULL) return 0;
-    uint64_t raw = kmem_read_u64(ctx, entry + OFF_DATAPOOL_ENTRY_VALUE);
-    if (raw >= 0x100000ULL && raw < 0x0000800000000000ULL) {
-        return (int32_t)kmem_read_u32(ctx, raw);
-    }
-    return (int32_t)(raw & 0xFFFFFFFFULL);
+    return (int32_t)kmem_read_u32(ctx, entry + OFF_DATAPOOL_ENTRY_VALUE);
 }
 
 static void read_player_hp(const KernelContext *ctx, uint64_t player_ptr, int32_t *out_hp, int32_t *out_max_hp) {
