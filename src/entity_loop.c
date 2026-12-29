@@ -168,9 +168,13 @@ static uint64_t find_main_camera_from_gom(const KernelContext *ctx, uint32_t cam
     return 0;
 }
 
-static uint64_t read_datapool_entry(const KernelContext *ctx, uint64_t player_ptr, uint32_t idx) {
+static uint64_t read_datapool_entry(const KernelContext *ctx, uint64_t player_ptr, uint32_t idx, bool *out_is_unsafe) {
     uint64_t pool = kmem_read_u64(ctx, player_ptr + OFF_PLAYER_DATA_POOL);
     if (pool < 0x100000ULL) return 0;
+    // PRIDataPoolUnsafe stores m_Owner at +0x70; PRIDataPool stores m_Owner at +0x28
+    if (out_is_unsafe) {
+        *out_is_unsafe = (kmem_read_u64(ctx, pool + 0x70) == player_ptr);
+    }
     uint64_t datas = kmem_read_u64(ctx, pool + OFF_DATAPOOL_DATAS);
     if (datas < 0x100000ULL) return 0;
     uint32_t arr_len = kmem_read_u32(ctx, datas + OFF_ARRAY_LENGTH);
@@ -180,16 +184,29 @@ static uint64_t read_datapool_entry(const KernelContext *ctx, uint64_t player_pt
 }
 
 static uint8_t read_datapool_u8(const KernelContext *ctx, uint64_t player_ptr, uint32_t idx) {
-    uint64_t entry = read_datapool_entry(ctx, player_ptr, idx);
+    bool is_unsafe = false;
+    uint64_t entry = read_datapool_entry(ctx, player_ptr, idx, &is_unsafe);
     if (!entry) return 0;
     uint8_t b = 0;
-    kmem_read(ctx, entry + OFF_DATAPOOL_ENTRY_VALUE, &b, 1);
+    if (is_unsafe) {
+        uint64_t val_ptr = kmem_read_u64(ctx, entry + OFF_DATAPOOL_ENTRY_VALUE);
+        if (val_ptr >= 0x100000ULL) {
+            kmem_read(ctx, val_ptr, &b, 1);
+        }
+    } else {
+        kmem_read(ctx, entry + OFF_DATAPOOL_ENTRY_VALUE, &b, 1);
+    }
     return b;
 }
 
 static int32_t read_datapool_i32(const KernelContext *ctx, uint64_t player_ptr, uint32_t idx) {
-    uint64_t entry = read_datapool_entry(ctx, player_ptr, idx);
+    bool is_unsafe = false;
+    uint64_t entry = read_datapool_entry(ctx, player_ptr, idx, &is_unsafe);
     if (!entry) return 0;
+    if (is_unsafe) {
+        uint64_t val_ptr = kmem_read_u64(ctx, entry + OFF_DATAPOOL_ENTRY_VALUE);
+        return (val_ptr >= 0x100000ULL) ? (int32_t)kmem_read_u32(ctx, val_ptr) : 0;
+    }
     return (int32_t)kmem_read_u32(ctx, entry + OFF_DATAPOOL_ENTRY_VALUE);
 }
 
