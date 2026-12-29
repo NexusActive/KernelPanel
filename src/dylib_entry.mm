@@ -30,6 +30,7 @@ uint32_t entity_collect_frame(
     Vec3 local_cam_pos,
     float screen_w,
     float screen_h,
+    bool full_bones,
     EntitySnapshot *out_list,
     uint32_t max_out);
 
@@ -140,7 +141,7 @@ static void start_ingame_hud(void) {
                     entity_read_native_camera_vp(&g_self_ctx, native_cam, &vp)) {
                     uint32_t count = entity_collect_frame(
                         &g_self_ctx, player_ptrs, ptr_count, local_player_ptr,
-                        &vp, cam_pos, screen_w, screen_h, snapshots, MAX_ENTITIES
+                        &vp, cam_pos, screen_w, screen_h, cfg.aim_enabled, snapshots, MAX_ENTITIES
                     );
                     esp_overlay_submit(snapshots, count, cfg);
                     aim_ctrl_tick(&g_self_ctx, local_player_ptr, cam_pos, snapshots, count, &cfg, screen_w, screen_h, antiban_now_ms());

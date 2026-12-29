@@ -246,8 +246,14 @@ bool entity_resolve_frame_pointers(
     if (local_player < 0x100000ULL) return false;
     *out_local_player = local_player;
 
-    uint32_t cam_base_id = kmem_read_u32(ctx, ctx->unity_framework_base + RVA_UNITY_CAMERA_TYPE + OFF_UNITY_TYPE_BASE_ID);
-    uint32_t cam_range   = kmem_read_u32(ctx, ctx->unity_framework_base + RVA_UNITY_CAMERA_TYPE + OFF_UNITY_TYPE_RANGE);
+    static uint32_t s_cam_base_id = 0;
+    static uint32_t s_cam_range   = 0;
+    if (s_cam_range == 0) {
+        s_cam_base_id = kmem_read_u32(ctx, ctx->unity_framework_base + RVA_UNITY_CAMERA_TYPE + OFF_UNITY_TYPE_BASE_ID);
+        s_cam_range   = kmem_read_u32(ctx, ctx->unity_framework_base + RVA_UNITY_CAMERA_TYPE + OFF_UNITY_TYPE_RANGE);
+    }
+    uint32_t cam_base_id = s_cam_base_id;
+    uint32_t cam_range   = s_cam_range;
 
     // Resolve MainCamera native pointer from LocalPlayer.MainCameraTransform, with GOM tag=5 fallback
     uint64_t cam_tf = kmem_read_u64(ctx, local_player + OFF_PLAYER_MAIN_CAMERA_TF);
@@ -315,6 +321,7 @@ uint32_t entity_collect_frame(
     Vec3 local_cam_pos,
     float screen_w,
     float screen_h,
+    bool full_bones,
     EntitySnapshot *out_list,
     uint32_t max_out
 ) {
@@ -363,7 +370,7 @@ uint32_t entity_collect_frame(
             if (!read_transform_pos(ctx, tf_obj, &snap.root_pos)) continue;
         }
 
-        // Skeletal bone lookup: Head (0xA98 -> 0x720), Torso/Spine (0xA80 -> 0xAA0 -> 0x728), Neck (lerp)
+        // Skeletal bone lookup: Head (0xA98 -> 0x720); only read Spine/Hips when Aim is active
         bool got_head = read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_HEAD_BONE), &snap.head_pos) ||
                         read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_HEAD_NODE), &snap.head_pos);
         if (!got_head) {
@@ -371,23 +378,25 @@ uint32_t entity_collect_frame(
             snap.head_pos.y += snap.is_knocked ? 0.55f : 1.62f;
         }
 
-        bool got_hip = read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_HIPS_BONE), &snap.hip_pos) ||
-                       read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_HIP_NODE), &snap.hip_pos);
-        if (!got_hip) {
-            snap.hip_pos = snap.root_pos;
-            snap.hip_pos.y += snap.is_knocked ? 0.30f : 0.95f;
-        }
+        if (full_bones) {
+            bool got_hip = read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_HIPS_BONE), &snap.hip_pos) ||
+                           read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_HIP_NODE), &snap.hip_pos);
+            if (!got_hip) {
+                snap.hip_pos = snap.root_pos;
+                snap.hip_pos.y += snap.is_knocked ? 0.30f : 0.95f;
+            }
 
-        bool got_spine = read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_SPINE_BONE), &snap.torso_pos);
-        if (!got_spine) {
-            snap.torso_pos.x = snap.hip_pos.x + 0.35f * (snap.head_pos.x - snap.hip_pos.x);
-            snap.torso_pos.y = snap.hip_pos.y + 0.35f * (snap.head_pos.y - snap.hip_pos.y);
-            snap.torso_pos.z = snap.hip_pos.z + 0.35f * (snap.head_pos.z - snap.hip_pos.z);
-        }
+            bool got_spine = read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_SPINE_BONE), &snap.torso_pos);
+            if (!got_spine) {
+                snap.torso_pos.x = snap.hip_pos.x + 0.35f * (snap.head_pos.x - snap.hip_pos.x);
+                snap.torso_pos.y = snap.hip_pos.y + 0.35f * (snap.head_pos.y - snap.hip_pos.y);
+                snap.torso_pos.z = snap.hip_pos.z + 0.35f * (snap.head_pos.z - snap.hip_pos.z);
+            }
 
-        snap.neck_pos.x = snap.torso_pos.x + 0.65f * (snap.head_pos.x - snap.torso_pos.x);
-        snap.neck_pos.y = snap.torso_pos.y + 0.65f * (snap.head_pos.y - snap.torso_pos.y);
-        snap.neck_pos.z = snap.torso_pos.z + 0.65f * (snap.head_pos.z - snap.torso_pos.z);
+            snap.neck_pos.x = snap.torso_pos.x + 0.65f * (snap.head_pos.x - snap.torso_pos.x);
+            snap.neck_pos.y = snap.torso_pos.y + 0.65f * (snap.head_pos.y - snap.torso_pos.y);
+            snap.neck_pos.z = snap.torso_pos.z + 0.65f * (snap.head_pos.z - snap.torso_pos.z);
+        }
 
         snap.distance = math_vec3_dist(local_cam_pos, snap.head_pos);
         if (snap.distance < 0.5f || snap.distance > 450.0f) continue;

@@ -33,6 +33,7 @@ uint32_t entity_collect_frame(
     Vec3 local_cam_pos,
     float screen_w,
     float screen_h,
+    bool full_bones,
     EntitySnapshot *out_list,
     uint32_t max_out);
 
@@ -226,7 +227,8 @@ static void start_worker_if_needed(void) {
                     }
                     uint32_t count = entity_collect_frame(
                         &ctx, player_ptrs, ptr_count, local_player_ptr,
-                        has_vp ? &vp : NULL, cam_pos, screen_w, screen_h, snapshots, MAX_ENTITIES
+                        has_vp ? &vp : NULL, cam_pos, screen_w, screen_h,
+                        cfg.aim_enabled, snapshots, MAX_ENTITIES
                     );
                     esp_overlay_submit(snapshots, count, cfg);
                     if (has_vp && cfg.aim_enabled) {
@@ -243,7 +245,13 @@ static void start_worker_if_needed(void) {
                     if (lobby_ticks == 1) {
                         ffvn_auto_clean_logs();
                     }
-                    if (frame_tick % 30 == 0) {
+                    // Release task_port while idle in lobby (>3s) so no Mach port stays open during lobby scans
+                    if (lobby_ticks > 90) {
+                        pthread_mutex_lock(&g_ctx_lock);
+                        kmem_detach(&g_ctx);
+                        pthread_mutex_unlock(&g_ctx_lock);
+                        hud_panel_set_status("Standby (Lobby)", false);
+                    } else if (frame_tick % 30 == 0) {
                         char sbuf[48];
                         snprintf(sbuf, sizeof(sbuf), "PID %d (Lobby)", ctx.pid);
                         hud_panel_set_status(sbuf, true);
