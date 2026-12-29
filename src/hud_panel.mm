@@ -4,6 +4,8 @@
 #include <dlfcn.h>
 #include <objc/message.h>
 #include <pthread.h>
+#include <signal.h>
+#include <sys/sysctl.h>
 #include "hud_panel.h"
 #include "offsets.h"
 
@@ -39,6 +41,8 @@ static FFVNPassthroughWindow *g_hud_window = nil;
 @property (nonatomic, strong) UIView *contentView;
 @property (nonatomic, strong) UIButton *floatingIcon;
 @property (nonatomic, strong) UIView *panelCard;
+@property (nonatomic, strong) NSLayoutConstraint *panelCenterX;
+@property (nonatomic, strong) NSLayoutConstraint *panelCenterY;
 @property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, strong) UIButton *attachButton;
 @property (nonatomic, strong) UISegmentedControl *tabs;
@@ -76,7 +80,7 @@ static FFVNHUDViewController *g_hud_vc = nil;
     [self.floatingIcon addGestureRecognizer:pan];
     [self.contentView addSubview:self.floatingIcon];
 
-    // 2. Compact 310pt Floating Panel (hidden until icon tapped)
+    // 2. Compact Draggable & Scrollable 310pt Floating Panel (hidden until icon tapped)
     self.panelCard = [[UIView alloc] init];
     self.panelCard.translatesAutoresizingMaskIntoConstraints = NO;
     self.panelCard.backgroundColor = [UIColor colorWithRed:0.09 green:0.12 blue:0.18 alpha:0.95];
@@ -86,21 +90,29 @@ static FFVNHUDViewController *g_hud_vc = nil;
     self.panelCard.hidden = YES;
     [self.contentView addSubview:self.panelCard];
 
+    UIPanGestureRecognizer *panelPan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(onPanelPan:)];
+    panelPan.cancelsTouchesInView = NO;
+    [self.panelCard addGestureRecognizer:panelPan];
+
+    self.panelCenterX = [self.panelCard.centerXAnchor constraintEqualToAnchor:self.contentView.centerXAnchor];
+    self.panelCenterY = [self.panelCard.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor];
+    NSLayoutConstraint *maxH = [self.panelCard.heightAnchor constraintLessThanOrEqualToAnchor:self.contentView.heightAnchor constant:-24.0];
     [NSLayoutConstraint activateConstraints:@[
-        [self.panelCard.centerXAnchor constraintEqualToAnchor:self.contentView.centerXAnchor],
-        [self.panelCard.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
-        [self.panelCard.widthAnchor constraintEqualToConstant:310.0]
+        self.panelCenterX,
+        self.panelCenterY,
+        [self.panelCard.widthAnchor constraintEqualToConstant:310.0],
+        maxH
     ]];
 
     UIStackView *root = [[UIStackView alloc] init];
     root.translatesAutoresizingMaskIntoConstraints = NO;
     root.axis = UILayoutConstraintAxisVertical;
-    root.spacing = 9.0;
+    root.spacing = 8.0;
     [self.panelCard addSubview:root];
 
     [NSLayoutConstraint activateConstraints:@[
-        [root.topAnchor constraintEqualToAnchor:self.panelCard.topAnchor constant:12.0],
-        [root.bottomAnchor constraintEqualToAnchor:self.panelCard.bottomAnchor constant:-12.0],
+        [root.topAnchor constraintEqualToAnchor:self.panelCard.topAnchor constant:10.0],
+        [root.bottomAnchor constraintEqualToAnchor:self.panelCard.bottomAnchor constant:-10.0],
         [root.leadingAnchor constraintEqualToAnchor:self.panelCard.leadingAnchor constant:14.0],
         [root.trailingAnchor constraintEqualToAnchor:self.panelCard.trailingAnchor constant:-14.0]
     ]];
@@ -200,9 +212,28 @@ static FFVNHUDViewController *g_hud_vc = nil;
     [resetGuestBtn addTarget:self action:@selector(onResetGuestTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.guardStack addArrangedSubview:resetGuestBtn];
 
-    [root addArrangedSubview:self.espStack];
-    [root addArrangedSubview:self.aimStack];
-    [root addArrangedSubview:self.guardStack];
+    UIScrollView *scroll = [[UIScrollView alloc] init];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    scroll.showsVerticalScrollIndicator = YES;
+    [scroll.heightAnchor constraintEqualToConstant:205.0].active = YES;
+    [root addArrangedSubview:scroll];
+
+    UIStackView *bodyStack = [[UIStackView alloc] init];
+    bodyStack.translatesAutoresizingMaskIntoConstraints = NO;
+    bodyStack.axis = UILayoutConstraintAxisVertical;
+    [scroll addSubview:bodyStack];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [bodyStack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],
+        [bodyStack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor],
+        [bodyStack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor],
+        [bodyStack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor],
+        [bodyStack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor]
+    ]];
+
+    [bodyStack addArrangedSubview:self.espStack];
+    [bodyStack addArrangedSubview:self.aimStack];
+    [bodyStack addArrangedSubview:self.guardStack];
 }
 
 - (UIStackView *)makeSectionStack {
@@ -269,6 +300,17 @@ static FFVNHUDViewController *g_hud_vc = nil;
     center.x = fmax(half + 6.0, fmin(bounds.size.width - half - 6.0, center.x + delta.x));
     center.y = fmax(half + 20.0, fmin(bounds.size.height - half - 20.0, center.y + delta.y));
     self.floatingIcon.center = center;
+    [pan setTranslation:CGPointZero inView:self.contentView];
+}
+
+- (void)onPanelPan:(UIPanGestureRecognizer *)pan {
+    CGPoint delta = [pan translationInView:self.contentView];
+    CGFloat halfW = self.contentView.bounds.size.width * 0.5 - 80.0;
+    CGFloat halfH = self.contentView.bounds.size.height * 0.5 - 40.0;
+    CGFloat nx = self.panelCenterX.constant + delta.x;
+    CGFloat ny = self.panelCenterY.constant + delta.y;
+    self.panelCenterX.constant = fmax(-halfW, fmin(halfW, nx));
+    self.panelCenterY.constant = fmax(-halfH, fmin(halfH, ny));
     [pan setTranslation:CGPointZero inView:self.contentView];
 }
 
@@ -364,32 +406,37 @@ static void clean_guest_prefs_at_dir(NSURL *containerURL) {
     }
 }
 
-- (void)onResetGuestTapped {
-    int deletedKeychain = 0;
-    NSDictionary *query = @{
-        (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
-        (__bridge id)kSecMatchLimit: (__bridge id)kSecMatchLimitAll,
-        (__bridge id)kSecReturnAttributes: @YES
-    };
-    CFTypeRef result = NULL;
-    if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &result) == errSecSuccess && result) {
-        NSArray *items = (__bridge_transfer NSArray *)result;
-        for (NSDictionary *item in items) {
-            NSString *svce = [item[(__bridge id)kSecAttrService] description] ?: @"";
-            NSString *acct = [item[(__bridge id)kSecAttrAccount] description] ?: @"";
-            NSString *agrp = [item[(__bridge id)kSecAttrAccessGroup] description] ?: @"";
-            NSString *combined = [[NSString stringWithFormat:@"%@|%@|%@", svce, acct, agrp] lowercaseString];
-            if ([combined containsString:@"garena"] || [combined containsString:@"ffvn"] ||
-                [combined containsString:@"guest"] || [combined containsString:@"msdk"]) {
-                NSMutableDictionary *delQ = [NSMutableDictionary dictionary];
-                delQ[(__bridge id)kSecClass] = (__bridge id)kSecClassGenericPassword;
-                if (item[(__bridge id)kSecAttrService]) delQ[(__bridge id)kSecAttrService] = item[(__bridge id)kSecAttrService];
-                if (item[(__bridge id)kSecAttrAccount]) delQ[(__bridge id)kSecAttrAccount] = item[(__bridge id)kSecAttrAccount];
-                if (item[(__bridge id)kSecAttrAccessGroup]) delQ[(__bridge id)kSecAttrAccessGroup] = item[(__bridge id)kSecAttrAccessGroup];
-                if (SecItemDelete((__bridge CFDictionaryRef)delQ) == errSecSuccess) {
-                    deletedKeychain++;
-                }
+static void kill_proc_by_name(const char *proc_name) {
+    int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0 };
+    size_t len = 0;
+    if (sysctl(mib, 4, NULL, &len, NULL, 0) != 0 || len == 0) return;
+    struct kinfo_proc *procs = (struct kinfo_proc *)malloc(len);
+    if (!procs) return;
+    if (sysctl(mib, 4, procs, &len, NULL, 0) == 0) {
+        size_t count = len / sizeof(struct kinfo_proc);
+        for (size_t i = 0; i < count; i++) {
+            if (strncmp(procs[i].kp_proc.p_comm, proc_name, MAXCOMLEN) == 0) {
+                kill(procs[i].kp_proc.p_pid, SIGKILL);
             }
+        }
+    }
+    free(procs);
+}
+
+- (void)onResetGuestTapped {
+    // 1. Terminate FreeFireVN first so it/cfprefsd does not flush stale guest keys back to disk
+    kill_proc_by_name("FreeFireVN");
+
+    // 2. Delete all Keychain items in FreeFireVN's exact access group (8QUD5J6Y6L.com.garena.ffvn)
+    int deletedKeychain = 0;
+    NSArray *classes = @[(__bridge id)kSecClassGenericPassword, (__bridge id)kSecClassInternetPassword];
+    for (id secCls in classes) {
+        NSDictionary *delGroup = @{
+            (__bridge id)kSecClass: secCls,
+            (__bridge id)kSecAttrAccessGroup: @"8QUD5J6Y6L.com.garena.ffvn"
+        };
+        if (SecItemDelete((__bridge CFDictionaryRef)delGroup) == errSecSuccess) {
+            deletedKeychain++;
         }
     }
 
@@ -414,7 +461,7 @@ static void clean_guest_prefs_at_dir(NSURL *containerURL) {
         }
     }
 
-    self.statusLabel.text = [NSString stringWithFormat:@"Guest Reset (%d)", deletedKeychain];
+    self.statusLabel.text = [NSString stringWithFormat:@"Guest Reset OK (%d)", deletedKeychain];
     self.statusLabel.textColor = [UIColor systemGreenColor];
 }
 
