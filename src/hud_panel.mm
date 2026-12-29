@@ -6,6 +6,7 @@
 
 extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level);
 extern "C" void ffvn_apply_device_orientation(UIWindow *window, UIView *rootView);
+extern "C" void ffvn_start_orientation_observer(void (^on_change)(void));
 
 @interface FFVNPassthroughWindow : UIWindow
 @end
@@ -314,19 +315,13 @@ extern "C" void hud_panel_init(AppConfig initial_cfg, void (*on_attach_tap)(void
         g_hud_vc = [[FFVNHUDViewController alloc] init];
         g_hud_window.rootViewController = g_hud_vc;
         [g_hud_window makeKeyAndVisible];
-        [[UIDevice currentDevice] beginGeneratingDeviceOrientationNotifications];
-        ffvn_apply_device_orientation(g_hud_window, g_hud_vc.contentView);
-        ffvn_host_window_systemwide(g_hud_window, 100001.0);
-
-        [[NSNotificationCenter defaultCenter] addObserverForName:UIDeviceOrientationDidChangeNotification
-                                                          object:nil
-                                                           queue:[NSOperationQueue mainQueue]
-                                                      usingBlock:^(NSNotification *note) {
-            (void)note;
+        ffvn_start_orientation_observer(^{
             if (g_hud_window && g_hud_vc && g_hud_vc.contentView) {
                 ffvn_apply_device_orientation(g_hud_window, g_hud_vc.contentView);
             }
-        }];
+        });
+        ffvn_apply_device_orientation(g_hud_window, g_hud_vc.contentView);
+        ffvn_host_window_systemwide(g_hud_window, 100001.0);
 
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
                                                           object:nil

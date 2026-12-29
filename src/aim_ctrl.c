@@ -66,7 +66,7 @@ void aim_ctrl_tick(
     Quat desired = math_look_rotation(local_cam_pos, aim_pos);
 
     Quat current;
-    if (!kmem_read(ctx, local_player_ptr + OFF_PLAYER_CURRENT_AIM_ROT, &current, sizeof(Quat))) {
+    if (!kmem_read(ctx, local_player_ptr + OFF_PLAYER_AIM_ROTATION_NET, &current, sizeof(Quat))) {
         return;
     }
 
@@ -75,5 +75,6 @@ void aim_ctrl_tick(
     float max_step = cfg->antiban_clamping ? cfg->max_aim_step_deg : 180.0f;
 
     Quat next_rot = math_nlerp_clamped(current, desired, t, max_step);
+    kmem_write(ctx, local_player_ptr + OFF_PLAYER_AIM_ROTATION_NET, &next_rot, sizeof(Quat));
     kmem_write(ctx, local_player_ptr + OFF_PLAYER_CURRENT_AIM_ROT, &next_rot, sizeof(Quat));
 }

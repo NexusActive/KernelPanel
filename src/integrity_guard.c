@@ -17,8 +17,7 @@ uint64_t antiban_now_ms(void) {
 }
 
 bool antiban_allow_write(uint64_t now_ms, uint32_t min_interval_ms) {
-    // Enforce >= 50ms (~20 Hz) write cadence to avoid anomalous input-rate telemetry
-    uint32_t floor_ms = (min_interval_ms < 50) ? 50 : min_interval_ms;
+    uint32_t floor_ms = (min_interval_ms < 16) ? 16 : min_interval_ms;
     if (now_ms - g_last_write_ms < floor_ms) {
         return false;
     }

@@ -7,6 +7,49 @@
 #include "types.h"
 
 static id g_window_hosting_ctrl = nil;
+static id g_fbs_orientation_observer = nil;
+static UIInterfaceOrientation g_active_interface_orient = UIInterfaceOrientationLandscapeRight;
+
+extern "C" void ffvn_start_orientation_observer(void (^on_change)(void)) {
+    static dispatch_once_t onceToken;
+    static NSMutableArray *s_callbacks = nil;
+    if (on_change) {
+        if (!s_callbacks) s_callbacks = [NSMutableArray array];
+        [s_callbacks addObject:[on_change copy]];
+    }
+    dispatch_once(&onceToken, ^{
+        dlopen("/System/Library/PrivateFrameworks/FrontBoardServices.framework/FrontBoardServices", RTLD_NOW);
+        Class cls = NSClassFromString(@"FBSOrientationObserver");
+        if (cls) {
+            g_fbs_orientation_observer = [[cls alloc] init];
+            SEL activeSel = sel_registerName("activeInterfaceOrientation");
+            if ([g_fbs_orientation_observer respondsToSelector:activeSel]) {
+                long long initOrient = ((long long (*)(id, SEL))objc_msgSend)(g_fbs_orientation_observer, activeSel);
+                if (initOrient >= 1 && initOrient <= 4) {
+                    g_active_interface_orient = (UIInterfaceOrientation)initOrient;
+                }
+            }
+            SEL setHandlerSel = sel_registerName("setHandler:");
+            if ([g_fbs_orientation_observer respondsToSelector:setHandlerSel]) {
+                void (^handler)(id) = ^(id update) {
+                    SEL orientSel = sel_registerName("orientation");
+                    if (update && [update respondsToSelector:orientSel]) {
+                        long long newOrient = ((long long (*)(id, SEL))objc_msgSend)(update, orientSel);
+                        if (newOrient >= 1 && newOrient <= 4) {
+                            dispatch_async(dispatch_get_main_queue(), ^{
+                                g_active_interface_orient = (UIInterfaceOrientation)newOrient;
+                                for (void (^cb)(void) in s_callbacks) {
+                                    cb();
+                                }
+                            });
+                        }
+                    }
+                };
+                ((void (*)(id, SEL, id))objc_msgSend)(g_fbs_orientation_observer, setHandlerSel, handler);
+            }
+        }
+    });
+}
 
 extern "C" void ffvn_apply_device_orientation(UIWindow *window, UIView *contentView) {
     if (!window || !contentView) return;
@@ -29,23 +72,24 @@ extern "C" void ffvn_apply_device_orientation(UIWindow *window, UIView *contentV
         }
     }
 
-    // Default to LandscapeLeft (Free Fire VN is landscape); ignore FaceUp/FaceDown/Unknown
-    static UIDeviceOrientation s_last_orient = UIDeviceOrientationLandscapeLeft;
-    UIDeviceOrientation raw = [UIDevice currentDevice].orientation;
-    if (raw == UIDeviceOrientationPortrait ||
-        raw == UIDeviceOrientationLandscapeLeft ||
-        raw == UIDeviceOrientationLandscapeRight) {
-        s_last_orient = raw;
+    UIInterfaceOrientation orient = g_active_interface_orient;
+    if (!g_fbs_orientation_observer) {
+        UIDeviceOrientation raw = [UIDevice currentDevice].orientation;
+        if (raw == UIDeviceOrientationPortrait) orient = UIInterfaceOrientationPortrait;
+        else if (raw == UIDeviceOrientationLandscapeLeft) orient = UIInterfaceOrientationLandscapeRight;
+        else if (raw == UIDeviceOrientationLandscapeRight) orient = UIInterfaceOrientationLandscapeLeft;
     }
 
     CGAffineTransform xf = CGAffineTransformIdentity;
     CGRect viewBounds = portFrame;
-    if (s_last_orient == UIDeviceOrientationLandscapeLeft) {
+    if (orient == UIInterfaceOrientationLandscapeRight) {
         viewBounds = CGRectMake(0.0, 0.0, portH, portW);
         xf = CGAffineTransformMakeRotation(M_PI_2);
-    } else if (s_last_orient == UIDeviceOrientationLandscapeRight) {
+    } else if (orient == UIInterfaceOrientationLandscapeLeft) {
         viewBounds = CGRectMake(0.0, 0.0, portH, portW);
         xf = CGAffineTransformMakeRotation(-M_PI_2);
+    } else if (orient == UIInterfaceOrientationPortraitUpsideDown) {
+        xf = CGAffineTransformMakeRotation(M_PI);
     }
 
     if (!CGAffineTransformEqualToTransform(contentView.transform, xf)) {
@@ -136,7 +180,7 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
     if (!self.entities || self.entityCount == 0) return;
 
     NSDictionary *labelAttrs = @{
-        NSFontAttributeName: [UIFont monospacedSystemFontOfSize:10.0 weight:UIFontWeightSemibold],
+        NSFontAttributeName: [UIFont systemFontOfSize:9.0 weight:UIFontWeightMedium],
         NSForegroundColorAttributeName: [UIColor whiteColor]
     };
 
@@ -150,17 +194,18 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
         CGFloat boxX = e.screen_head.x - boxW * 0.5;
         CGFloat boxY = e.screen_head.y - boxH * 0.10;
 
-        UIColor *color = e.is_knocked ? [UIColor orangeColor]
-                        : (e.is_bot ? [UIColor cyanColor] : [UIColor redColor]);
+        // White for real players, Red for bots (Orange if knocked)
+        UIColor *lineColor = e.is_bot ? [UIColor redColor] : [UIColor whiteColor];
+        UIColor *boxColor  = e.is_knocked ? [UIColor orangeColor] : lineColor;
 
         if (self.config.esp_boxes) {
-            CGContextSetStrokeColorWithColor(cg, color.CGColor);
-            CGContextSetLineWidth(cg, 1.5);
+            CGContextSetStrokeColorWithColor(cg, boxColor.CGColor);
+            CGContextSetLineWidth(cg, 1.3);
             CGContextStrokeRect(cg, CGRectMake(boxX, boxY, boxW, boxH));
         }
 
         if (self.config.esp_lines) {
-            CGContextSetStrokeColorWithColor(cg, [color colorWithAlphaComponent:0.55].CGColor);
+            CGContextSetStrokeColorWithColor(cg, [lineColor colorWithAlphaComponent:0.75].CGColor);
             CGContextSetLineWidth(cg, 1.0);
             CGContextMoveToPoint(cg, w * 0.5, 0.0);
             CGContextAddLineToPoint(cg, e.screen_head.x, boxY);
@@ -204,19 +249,13 @@ extern "C" void esp_overlay_init(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (g_overlay_window) {
             g_overlay_window.hidden = NO;
-            [[UIDevice currentDevice] beginGeneratingDeviceOrientationNotifications];
-        ffvn_apply_device_orientation(g_overlay_window, g_overlay_view);
-        ffvn_host_window_systemwide(g_overlay_window, 100000.0);
-
-        [[NSNotificationCenter defaultCenter] addObserverForName:UIDeviceOrientationDidChangeNotification
-                                                          object:nil
-                                                           queue:[NSOperationQueue mainQueue]
-                                                      usingBlock:^(NSNotification *note) {
-            (void)note;
+            ffvn_start_orientation_observer(^{
             if (g_overlay_window && g_overlay_view) {
                 ffvn_apply_device_orientation(g_overlay_window, g_overlay_view);
             }
-        }];
+        });
+        ffvn_apply_device_orientation(g_overlay_window, g_overlay_view);
+        ffvn_host_window_systemwide(g_overlay_window, 100000.0);
             return;
         }
         CGRect bounds = [UIScreen mainScreen].bounds;
@@ -234,19 +273,13 @@ extern "C" void esp_overlay_init(void) {
         g_overlay_window.rootViewController = vc;
         g_overlay_window.hidden = NO;
 
-        [[UIDevice currentDevice] beginGeneratingDeviceOrientationNotifications];
-        ffvn_apply_device_orientation(g_overlay_window, g_overlay_view);
-        ffvn_host_window_systemwide(g_overlay_window, 100000.0);
-
-        [[NSNotificationCenter defaultCenter] addObserverForName:UIDeviceOrientationDidChangeNotification
-                                                          object:nil
-                                                           queue:[NSOperationQueue mainQueue]
-                                                      usingBlock:^(NSNotification *note) {
-            (void)note;
+        ffvn_start_orientation_observer(^{
             if (g_overlay_window && g_overlay_view) {
                 ffvn_apply_device_orientation(g_overlay_window, g_overlay_view);
             }
-        }];
+        });
+        ffvn_apply_device_orientation(g_overlay_window, g_overlay_view);
+        ffvn_host_window_systemwide(g_overlay_window, 100000.0);
 
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidBecomeActiveNotification
                                                           object:nil
@@ -255,19 +288,13 @@ extern "C" void esp_overlay_init(void) {
             (void)note;
             if (g_overlay_window) {
                 g_overlay_window.hidden = NO;
-                [[UIDevice currentDevice] beginGeneratingDeviceOrientationNotifications];
-        ffvn_apply_device_orientation(g_overlay_window, g_overlay_view);
-        ffvn_host_window_systemwide(g_overlay_window, 100000.0);
-
-        [[NSNotificationCenter defaultCenter] addObserverForName:UIDeviceOrientationDidChangeNotification
-                                                          object:nil
-                                                           queue:[NSOperationQueue mainQueue]
-                                                      usingBlock:^(NSNotification *note) {
-            (void)note;
+                ffvn_start_orientation_observer(^{
             if (g_overlay_window && g_overlay_view) {
                 ffvn_apply_device_orientation(g_overlay_window, g_overlay_view);
             }
-        }];
+        });
+        ffvn_apply_device_orientation(g_overlay_window, g_overlay_view);
+        ffvn_host_window_systemwide(g_overlay_window, 100000.0);
             }
         }];
     });
