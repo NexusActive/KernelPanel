@@ -312,6 +312,41 @@ bool entity_read_camera_vp(const KernelContext *ctx, uint64_t camera_obj, Matrix
     return entity_read_native_camera_vp(ctx, native_cam, out_vp);
 }
 
+static const char *cached_player_nickname(const KernelContext *ctx, uint64_t player_ptr, uint64_t local_player_ptr, bool is_bot) {
+    typedef struct {
+        uint64_t ptr;
+        char     name[64];
+    } NickCacheEntry;
+    static NickCacheEntry s_cache[64];
+    static uint64_t s_last_local = 0;
+
+    if (local_player_ptr != s_last_local) {
+        memset(s_cache, 0, sizeof(s_cache));
+        s_last_local = local_player_ptr;
+    }
+
+    int free_idx = -1;
+    for (int i = 0; i < 64; i++) {
+        if (s_cache[i].ptr == player_ptr) {
+            return s_cache[i].name;
+        }
+        if (free_idx < 0 && s_cache[i].ptr == 0) {
+            free_idx = i;
+        }
+    }
+
+    int slot = (free_idx >= 0) ? free_idx : (int)(player_ptr & 63U);
+    s_cache[slot].ptr = player_ptr;
+    s_cache[slot].name[0] = '\0';
+
+    uint64_t nick_ptr = kmem_read_u64(ctx, player_ptr + OFF_PLAYER_ORIGINAL_NICKNAME);
+    kmem_read_il2cpp_string(ctx, nick_ptr, s_cache[slot].name, sizeof(s_cache[slot].name));
+    if (s_cache[slot].name[0] == '\0') {
+        snprintf(s_cache[slot].name, sizeof(s_cache[slot].name), "%s", is_bot ? "BOT" : "PLAYER");
+    }
+    return s_cache[slot].name;
+}
+
 uint32_t entity_collect_frame(
     const KernelContext *ctx,
     const uint64_t *player_ptrs,
@@ -353,7 +388,7 @@ uint32_t entity_collect_frame(
         snap.is_knocked = (knocked != 0);
         snap.is_dead    = (die_para != 0);
         snap.is_bot     = (is_bot != 0);
-        snap.is_visible = read_player_visible(ctx, p);
+        snap.is_visible = full_bones ? read_player_visible(ctx, p) : true;
         if (snap.is_dead) continue;
 
         read_player_hp(ctx, p, &snap.hp, &snap.max_hp);
@@ -401,11 +436,8 @@ uint32_t entity_collect_frame(
         snap.distance = math_vec3_dist(local_cam_pos, snap.head_pos);
         if (snap.distance < 0.5f || snap.distance > 450.0f) continue;
 
-        uint64_t nick_ptr = kmem_read_u64(ctx, p + OFF_PLAYER_ORIGINAL_NICKNAME);
-        kmem_read_il2cpp_string(ctx, nick_ptr, snap.nickname, sizeof(snap.nickname));
-        if (snap.nickname[0] == '\0') {
-            snprintf(snap.nickname, sizeof(snap.nickname), "%s", snap.is_bot ? "BOT" : "PLAYER");
-        }
+        const char *cached_nick = cached_player_nickname(ctx, p, local_player_ptr, snap.is_bot);
+        snprintf(snap.nickname, sizeof(snap.nickname), "%s", cached_nick);
 
         bool ok_root = false, ok_head = false;
         if (vp) {

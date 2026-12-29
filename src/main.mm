@@ -261,8 +261,9 @@ static void start_worker_if_needed(void) {
             if (!submitted) {
                 esp_overlay_submit(snapshots, 0, cfg);
             }
-            // Pace read-only ESP at ~30 Hz to reduce mach_vm_read frequency; ~60 Hz when Aim is active
-            usleep(cfg.aim_enabled ? 16666 : 33333);
+            // Pace read-only ESP at ~30 Hz + randomized jitter to avoid fixed-frequency read signatures
+            uint32_t base_us = cfg.aim_enabled ? 16666U : 33333U;
+            usleep(base_us + arc4random_uniform(6000U));
         }
     });
 }

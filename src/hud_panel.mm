@@ -557,6 +557,8 @@ static int clean_report_logs_internal(void) {
                     @"tmp",
                     @"Library/Caches/com.crashlytics.data",
                     @"Library/Caches/CrashReporter",
+                    @"Library/Caches/com.google.firebase.crashlytics",
+                    @"Library/Caches/Bugly",
                     @"Library/Application Support/CrashReporter"
                 ];
                 for (NSString *rel in relDirs) {
