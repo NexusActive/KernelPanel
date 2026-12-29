@@ -160,14 +160,21 @@ static FFVNHUDViewController *g_hud_vc = nil;
     [self addToggle:@"Distance"    tag:104 on:snap.esp_distance to:self.espStack];
     [self addToggle:@"Nickname"    tag:105 on:snap.esp_names    to:self.espStack];
 
-    [self addToggle:@"Aimbot"      tag:200 on:snap.aim_enabled  to:self.aimStack];
-    [self addToggle:@"Skip Knock"  tag:201 on:snap.skip_knocked to:self.aimStack];
-    [self addToggle:@"Skip Bot"    tag:202 on:snap.skip_bots    to:self.aimStack];
-    [self addSlider:@"FOV (°)"     tag:300 min:2.0f max:45.0f val:snap.aim_fov_deg to:self.aimStack];
-    [self addSlider:@"Smooth"      tag:301 min:1.0f max:15.0f val:snap.aim_smooth  to:self.aimStack];
+    [self addToggle:@"Aimbot"           tag:200 on:snap.aim_enabled  to:self.aimStack];
+    [self addToggle:@"Visibility Check" tag:203 on:snap.visible_only to:self.aimStack];
+    [self addToggle:@"Skip Knock"       tag:201 on:snap.skip_knocked to:self.aimStack];
+    [self addToggle:@"Skip Bot"         tag:202 on:snap.skip_bots    to:self.aimStack];
 
-    [self addToggle:@"Angular Clamping"    tag:400 on:snap.antiban_clamping       to:self.guardStack];
-    [self addSlider:@"Write Interval (ms)" tag:401 min:50.0f max:200.0f val:(float)snap.write_interval_ms to:self.guardStack];
+    UISegmentedControl *boneSeg = [[UISegmentedControl alloc] initWithItems:@[@"Head", @"Neck", @"Torso"]];
+    boneSeg.selectedSegmentIndex = (NSInteger)snap.aim_bone;
+    [boneSeg addTarget:self action:@selector(onBoneChanged:) forControlEvents:UIControlEventValueChanged];
+    [self.aimStack addArrangedSubview:boneSeg];
+
+    [self addSlider:@"FOV (°)"     tag:300 min:2.0f max:45.0f val:snap.aim_fov_deg to:self.aimStack];
+    [self addSlider:@"Smooth"      tag:301 min:1.0f max:10.0f val:snap.aim_smooth  to:self.aimStack];
+
+    [self addToggle:@"Anti-Ban Guard"      tag:400 on:snap.antiban_clamping       to:self.guardStack];
+    [self addSlider:@"Write Interval (ms)" tag:401 min:16.0f max:150.0f val:(float)snap.write_interval_ms to:self.guardStack];
 
     [root addArrangedSubview:self.espStack];
     [root addArrangedSubview:self.aimStack];
@@ -241,6 +248,12 @@ static FFVNHUDViewController *g_hud_vc = nil;
     [pan setTranslation:CGPointZero inView:self.contentView];
 }
 
+- (void)onBoneChanged:(UISegmentedControl *)seg {
+    pthread_mutex_lock(&g_cfg_lock);
+    g_cfg.aim_bone = (TargetBone)seg.selectedSegmentIndex;
+    pthread_mutex_unlock(&g_cfg_lock);
+}
+
 - (void)onTabChanged {
     NSInteger idx = self.tabs.selectedSegmentIndex;
     self.espStack.hidden = (idx != 0);
@@ -260,6 +273,7 @@ static FFVNHUDViewController *g_hud_vc = nil;
         case 200: g_cfg.aim_enabled      = sw.on; break;
         case 201: g_cfg.skip_knocked     = sw.on; break;
         case 202: g_cfg.skip_bots        = sw.on; break;
+        case 203: g_cfg.visible_only     = sw.on; break;
         case 400: g_cfg.antiban_clamping = sw.on; break;
         default: break;
     }

@@ -35,8 +35,9 @@ typedef struct {
 } Matrix4x4;
 
 typedef enum {
-    BONE_HEAD = 0,
-    BONE_HIP  = 1
+    BONE_HEAD  = 0,
+    BONE_NECK  = 1,
+    BONE_TORSO = 2
 } TargetBone;
 
 typedef struct {
@@ -50,8 +51,11 @@ typedef struct {
     bool     is_knocked;
     bool     is_bot;
     bool     is_sighting;
+    bool     is_visible;
     Vec3     root_pos;
     Vec3     head_pos;
+    Vec3     neck_pos;
+    Vec3     torso_pos;
     Vec3     hip_pos;
     Vec2     screen_root;
     Vec2     screen_head;
@@ -76,6 +80,7 @@ typedef struct {
     float      max_aim_step_deg;
     bool       skip_knocked;
     bool       skip_bots;
+    bool       visible_only;
     bool       antiban_clamping;
     uint32_t   write_interval_ms;
 } AppConfig;

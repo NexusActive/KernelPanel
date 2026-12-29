@@ -1,4 +1,4 @@
-// src/aim_ctrl.c — FOV-gated smoothed targeting controller with angular-velocity clamping
+// src/aim_ctrl.c — FOV-gated smoothed targeting controller with visibility check & bone selection
 #include "kernel_mem.h"
 #include "offsets.h"
 #include "types.h"
@@ -17,7 +17,6 @@ static const EntitySnapshot *select_best_target(
 ) {
     float cx = screen_w * 0.5f;
     float cy = screen_h * 0.5f;
-    // Approximate pixel radius from FOV degrees
     float max_px_dist = (cfg->aim_fov_deg / 60.0f) * (screen_h * 0.5f);
 
     const EntitySnapshot *best = NULL;
@@ -28,6 +27,7 @@ static const EntitySnapshot *select_best_target(
         if (!e->on_screen || e->is_dead || e->is_teammate) continue;
         if (cfg->skip_knocked && e->is_knocked) continue;
         if (cfg->skip_bots && e->is_bot) continue;
+        if (cfg->visible_only && !e->is_visible) continue;
 
         float dx = e->screen_head.x - cx;
         float dy = e->screen_head.y - cy;
@@ -62,7 +62,10 @@ void aim_ctrl_tick(
         return;
     }
 
-    Vec3 aim_pos = (cfg->aim_bone == BONE_HEAD) ? target->head_pos : target->hip_pos;
+    Vec3 aim_pos = target->head_pos;
+    if (cfg->aim_bone == BONE_NECK)       aim_pos = target->neck_pos;
+    else if (cfg->aim_bone == BONE_TORSO) aim_pos = target->torso_pos;
+
     Quat desired = math_look_rotation(local_cam_pos, aim_pos);
 
     Quat current;
@@ -70,11 +73,21 @@ void aim_ctrl_tick(
         return;
     }
 
-    float smooth = (cfg->aim_smooth < 1.0f) ? 1.0f : cfg->aim_smooth;
-    float t = 1.0f / smooth;
+    float t = (cfg->aim_smooth <= 1.1f) ? 1.0f : (1.0f / cfg->aim_smooth);
     float max_step = cfg->antiban_clamping ? cfg->max_aim_step_deg : 180.0f;
 
     Quat next_rot = math_nlerp_clamped(current, desired, t, max_step);
+    if (cfg->antiban_clamping) {
+        // Subtle humanization micro-jitter so consecutive frames are not bit-identical
+        float j = ((float)(now_ms % 7U) - 3.0f) * 0.00025f;
+        next_rot.x += j;
+        next_rot.y -= j;
+        float n = sqrtf(next_rot.x * next_rot.x + next_rot.y * next_rot.y + next_rot.z * next_rot.z + next_rot.w * next_rot.w);
+        if (n > 1e-6f) {
+            next_rot.x /= n; next_rot.y /= n; next_rot.z /= n; next_rot.w /= n;
+        }
+    }
+
     kmem_write(ctx, local_player_ptr + OFF_PLAYER_AIM_ROTATION_NET, &next_rot, sizeof(Quat));
     kmem_write(ctx, local_player_ptr + OFF_PLAYER_CURRENT_AIM_ROT, &next_rot, sizeof(Quat));
 }

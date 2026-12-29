@@ -104,12 +104,13 @@ static AppConfig default_config(void) {
     cfg.aim_enabled       = true;
     cfg.aim_bone          = BONE_HEAD;
     cfg.aim_fov_deg       = 18.0f;
-    cfg.aim_smooth        = 5.5f;
-    cfg.max_aim_step_deg  = 6.0f;
+    cfg.aim_smooth        = 1.5f;
+    cfg.max_aim_step_deg  = 25.0f;
     cfg.skip_knocked      = true;
     cfg.skip_bots         = false;
+    cfg.visible_only      = true;
     cfg.antiban_clamping  = true;
-    cfg.write_interval_ms = 50;
+    cfg.write_interval_ms = 16;
     return cfg;
 }
 

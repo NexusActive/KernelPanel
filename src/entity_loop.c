@@ -162,6 +162,14 @@ static uint64_t find_main_camera_from_gom(const KernelContext *ctx, uint32_t cam
     return 0;
 }
 
+static bool read_player_visible(const KernelContext *ctx, uint64_t player_ptr) {
+    uint64_t vis_obj = kmem_read_u64(ctx, player_ptr + OFF_PLAYER_VISIBILITY_OBJ);
+    if (vis_obj < 0x100000ULL) return true;
+    uint32_t mask = kmem_read_u32(ctx, vis_obj + 0x10);
+    uint32_t mode = kmem_read_u32(ctx, vis_obj + 0x18);
+    return (mode == 1U) ? (mask != 0U) : (mask == 0xFFFFFFFFU);
+}
+
 static void read_player_hp(const KernelContext *ctx, uint64_t player_ptr, int32_t *out_hp, int32_t *out_max_hp) {
     *out_hp = 0;
     *out_max_hp = 0;
@@ -326,6 +334,7 @@ uint32_t entity_collect_frame(
         snap.is_knocked = (knocked != 0);
         snap.is_dead    = (die_para != 0);
         snap.is_bot     = (is_bot != 0);
+        snap.is_visible = read_player_visible(ctx, p);
         if (snap.is_dead) continue;
 
         read_player_hp(ctx, p, &snap.hp, &snap.max_hp);
@@ -341,6 +350,10 @@ uint32_t entity_collect_frame(
 
         snap.head_pos = snap.root_pos;
         snap.head_pos.y += snap.is_knocked ? 0.55f : 1.62f;
+        snap.neck_pos = snap.root_pos;
+        snap.neck_pos.y += snap.is_knocked ? 0.48f : 1.42f;
+        snap.torso_pos = snap.root_pos;
+        snap.torso_pos.y += snap.is_knocked ? 0.36f : 1.12f;
         snap.hip_pos = snap.root_pos;
         snap.hip_pos.y += snap.is_knocked ? 0.30f : 0.95f;
 
