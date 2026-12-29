@@ -1,6 +1,7 @@
 // src/hud_panel.mm — Draggable floating icon + compact 310pt toggleable iOS HUD panel
 #import <UIKit/UIKit.h>
 #import <Security/Security.h>
+#include <sqlite3.h>
 #include <dlfcn.h>
 #include <objc/message.h>
 #include <pthread.h>
@@ -393,7 +394,10 @@ static void clean_guest_prefs_at_dir(NSURL *containerURL) {
         for (id key in dict.allKeys) {
             if (![key isKindOfClass:[NSString class]]) continue;
             NSString *kl = [(NSString *)key lowercaseString];
-            if ([kl containsString:@"guest"] || [kl containsString:@"msdk"] || [kl containsString:@"kguestaccount"]) {
+            if ([kl containsString:@"guest"] || [kl containsString:@"msdk"] ||
+                [kl containsString:@"kguestaccount"] || [kl containsString:@"garena"] ||
+                [kl containsString:@"gg_"] || [kl containsString:@"accountid"] ||
+                [kl containsString:@"accountpwd"]) {
                 [toRemove addObject:key];
             }
         }
@@ -433,8 +437,8 @@ static void kill_proc_by_name(const char *proc_name) {
     // 1. Terminate FreeFireVN first so it/cfprefsd does not flush stale guest keys back to disk
     kill_proc_by_name("FreeFireVN");
 
-    // 2. Delete all Keychain items in FreeFireVN's exact access group (8QUD5J6Y6L.com.garena.ffvn)
-    int deletedKeychain = 0;
+    // 2. Try SecItemDelete for FreeFireVN's access group
+    int deletedSec = 0;
     NSArray *classes = @[(__bridge id)kSecClassGenericPassword, (__bridge id)kSecClassInternetPassword];
     for (id secCls in classes) {
         NSDictionary *delGroup = @{
@@ -442,10 +446,47 @@ static void kill_proc_by_name(const char *proc_name) {
             (__bridge id)kSecAttrAccessGroup: @"8QUD5J6Y6L.com.garena.ffvn"
         };
         if (SecItemDelete((__bridge CFDictionaryRef)delGroup) == errSecSuccess) {
-            deletedKeychain++;
+            deletedSec++;
         }
     }
 
+    // 3. Direct SQLite Keychain DB cleanup (TrollStore no-sandbox fallback when SecItemDelete lacks team match)
+    int deletedDb = 0;
+    sqlite3 *db = NULL;
+    if (sqlite3_open_v2("/var/Keychains/keychain-2.db", &db, SQLITE_OPEN_READWRITE, NULL) == SQLITE_OK && db) {
+        const char *sql1 =
+            "DELETE FROM genp WHERE agrp LIKE '%garena%' OR agrp LIKE '%ffvn%' "
+            "OR svce LIKE '%garena%' OR svce LIKE '%ffvn%' OR svce LIKE '%Guest%' "
+            "OR acct LIKE '%Guest%' OR acct LIKE '%garena%';";
+        const char *sql2 =
+            "DELETE FROM inet WHERE agrp LIKE '%garena%' OR agrp LIKE '%ffvn%';";
+        if (sqlite3_exec(db, sql1, NULL, NULL, NULL) == SQLITE_OK) {
+            deletedDb += sqlite3_changes(db);
+        }
+        if (sqlite3_exec(db, sql2, NULL, NULL, NULL) == SQLITE_OK) {
+            deletedDb += sqlite3_changes(db);
+        }
+        sqlite3_close(db);
+    }
+
+    // 4. Clear CFPreferences in-memory cache for com.garena.ffvn
+    CFArrayRef cfKeys = CFPreferencesCopyKeyList(CFSTR(FFVN_BUNDLE_ID), kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    if (cfKeys) {
+        CFIndex cnt = CFArrayGetCount(cfKeys);
+        for (CFIndex i = 0; i < cnt; i++) {
+            CFStringRef k = (CFStringRef)CFArrayGetValueAtIndex(cfKeys, i);
+            NSString *ks = [(__bridge NSString *)k lowercaseString];
+            if ([ks containsString:@"guest"] || [ks containsString:@"msdk"] ||
+                [ks containsString:@"garena"] || [ks containsString:@"accountid"] ||
+                [ks containsString:@"accountpwd"]) {
+                CFPreferencesSetValue(k, NULL, CFSTR(FFVN_BUNDLE_ID), kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+            }
+        }
+        CFPreferencesSynchronize(CFSTR(FFVN_BUNDLE_ID), kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+        CFRelease(cfKeys);
+    }
+
+    // 5. Clean plist & Documents files in app + group containers
     dlopen("/System/Library/Frameworks/MobileCoreServices.framework/MobileCoreServices", RTLD_NOW);
     Class proxyCls = NSClassFromString(@"LSApplicationProxy");
     SEL proxySel = sel_registerName("applicationProxyForIdentifier:");
@@ -467,7 +508,7 @@ static void kill_proc_by_name(const char *proc_name) {
         }
     }
 
-    self.statusLabel.text = [NSString stringWithFormat:@"Guest Reset OK (%d)", deletedKeychain];
+    self.statusLabel.text = [NSString stringWithFormat:@"Reset KC:%d DB:%d", deletedSec, deletedDb];
     self.statusLabel.textColor = [UIColor systemGreenColor];
 }
 

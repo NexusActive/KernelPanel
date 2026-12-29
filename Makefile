@@ -6,7 +6,7 @@ CXX      := clang++
 ARCH     := -arch arm64 -miphoneos-version-min=14.0
 SYSROOT  := $(if $(SDK),-isysroot $(SDK),)
 CFLAGS   := $(ARCH) $(SYSROOT) -O2 -Wall -Wextra -Iinclude -fobjc-arc
-LDFLAGS  := $(ARCH) $(SYSROOT) -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Metal -framework AVFoundation -framework Security
+LDFLAGS  := $(ARCH) $(SYSROOT) -lsqlite3 -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Metal -framework AVFoundation -framework Security
 
 SRCS_C   := src/kernel_mem.c src/math_w2s.c src/entity_loop.c src/aim_ctrl.c src/integrity_guard.c
 SRCS_MM  := src/esp_overlay.mm src/hud_panel.mm src/main.mm
