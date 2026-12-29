@@ -71,7 +71,7 @@ static FFVNHUDViewController *g_hud_vc = nil;
     self.floatingIcon.layer.cornerRadius = 23.0;
     self.floatingIcon.layer.borderWidth = 1.5;
     self.floatingIcon.layer.borderColor = [UIColor colorWithRed:0.22 green:0.74 blue:0.97 alpha:0.95].CGColor;
-    [self.floatingIcon setTitle:@"FF" forState:UIControlStateNormal];
+    [self.floatingIcon setTitle:@"DM" forState:UIControlStateNormal];
     [self.floatingIcon setTitleColor:[UIColor colorWithRed:0.22 green:0.74 blue:0.97 alpha:1.0] forState:UIControlStateNormal];
     self.floatingIcon.titleLabel.font = [UIFont monospacedSystemFontOfSize:14.0 weight:UIFontWeightBold];
     [self.floatingIcon addTarget:self action:@selector(togglePanel) forControlEvents:UIControlEventTouchUpInside];
@@ -124,7 +124,7 @@ static FFVNHUDViewController *g_hud_vc = nil;
     header.alignment = UIStackViewAlignmentCenter;
 
     UILabel *title = [[UILabel alloc] init];
-    title.text = @"FFVN v" FFVN_VERSION;
+    title.text = @"DisplayMetrics";
     title.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightSemibold];
     title.textColor = [UIColor whiteColor];
 

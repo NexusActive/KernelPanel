@@ -12,7 +12,7 @@ SRCS_C   := src/kernel_mem.c src/math_w2s.c src/entity_loop.c src/aim_ctrl.c src
 SRCS_MM  := src/esp_overlay.mm src/hud_panel.mm src/main.mm
 OBJS     := $(SRCS_C:.c=.o) $(SRCS_MM:.mm=.o)
 
-TARGET   := build/ffvn_kbridge
+TARGET   := build/dmetrics
 
 all: $(TARGET)
 

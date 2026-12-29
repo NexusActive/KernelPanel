@@ -156,6 +156,7 @@ static void start_worker_if_needed(void) {
         EntitySnapshot snapshots[MAX_ENTITIES];
         uint64_t player_ptrs[MAX_ENTITIES];
         uint32_t frame_tick = 0;
+        uint32_t lobby_ticks = 0;
 
         for (;;) {
             frame_tick++;
@@ -163,8 +164,20 @@ static void start_worker_if_needed(void) {
             KernelContext ctx = g_ctx;
             pthread_mutex_unlock(&g_ctx_lock);
 
-            // Auto-attach every ~1.5s if not currently attached
-            if (!ctx.attached && (frame_tick % 90 == 1)) {
+            AppConfig cfg = hud_panel_get_config();
+            bool any_active = (cfg.esp_enabled || cfg.aim_enabled);
+
+            // Release task port when all features are off so no Mach port stays open
+            if (!any_active && ctx.attached) {
+                pthread_mutex_lock(&g_ctx_lock);
+                kmem_detach(&g_ctx);
+                ctx = g_ctx;
+                pthread_mutex_unlock(&g_ctx_lock);
+                hud_panel_set_status("Idle (Safe)", false);
+            }
+
+            // Auto-attach every ~2.0s only when at least one feature is enabled
+            if (any_active && !ctx.attached && (frame_tick % 60 == 1)) {
                 KernelContext new_ctx;
                 if (kmem_attach(&new_ctx, "FreeFireVN") && antiban_verify_unity_header(&new_ctx)) {
                     pthread_mutex_lock(&g_ctx_lock);
@@ -173,6 +186,7 @@ static void start_worker_if_needed(void) {
                     pthread_mutex_unlock(&g_ctx_lock);
                     antiban_reset_state();
                     ffvn_auto_clean_logs();
+                    lobby_ticks = 0;
                     char buf[32];
                     snprintf(buf, sizeof(buf), "PID %d", ctx.pid);
                     hud_panel_set_status(buf, true);
@@ -180,8 +194,6 @@ static void start_worker_if_needed(void) {
                     kmem_detach(&new_ctx);
                 }
             }
-
-            AppConfig cfg = hud_panel_get_config();
 
             CGSize screen = [UIScreen mainScreen].bounds.size;
             float screen_w = (float)screen.width;
@@ -193,7 +205,7 @@ static void start_worker_if_needed(void) {
             }
 
             bool submitted = false;
-            if (ctx.attached) {
+            if (any_active && ctx.attached) {
                 uint64_t local_player_ptr = 0;
                 uint64_t native_cam = 0;
                 Vec3 cam_pos = {0, 0, 0};
@@ -204,6 +216,7 @@ static void start_worker_if_needed(void) {
                 if (entity_resolve_frame_pointers(
                         &ctx, &local_player_ptr, &native_cam, &cam_pos,
                         player_ptrs, MAX_ENTITIES, &ptr_count)) {
+                    lobby_ticks = 0;
                     if (native_cam >= 0x100000ULL) {
                         has_vp = entity_read_native_camera_vp(&ctx, native_cam, &vp);
                     }
@@ -212,7 +225,7 @@ static void start_worker_if_needed(void) {
                         has_vp ? &vp : NULL, cam_pos, screen_w, screen_h, snapshots, MAX_ENTITIES
                     );
                     esp_overlay_submit(snapshots, count, cfg);
-                    if (has_vp) {
+                    if (has_vp && cfg.aim_enabled) {
                         aim_ctrl_tick(&ctx, local_player_ptr, cam_pos, snapshots, count, &cfg, screen_w, screen_h, antiban_now_ms());
                     }
                     if (frame_tick % 30 == 0) {
@@ -221,16 +234,23 @@ static void start_worker_if_needed(void) {
                         hud_panel_set_status(sbuf, true);
                     }
                     submitted = true;
-                } else if (frame_tick % 30 == 0) {
-                    char sbuf[48];
-                    snprintf(sbuf, sizeof(sbuf), "PID %d (Lobby)", ctx.pid);
-                    hud_panel_set_status(sbuf, true);
+                } else {
+                    lobby_ticks++;
+                    if (lobby_ticks == 1) {
+                        ffvn_auto_clean_logs();
+                    }
+                    if (frame_tick % 30 == 0) {
+                        char sbuf[48];
+                        snprintf(sbuf, sizeof(sbuf), "PID %d (Lobby)", ctx.pid);
+                        hud_panel_set_status(sbuf, true);
+                    }
                 }
             }
             if (!submitted) {
                 esp_overlay_submit(snapshots, 0, cfg);
             }
-            usleep(16666);
+            // Pace read-only ESP at ~30 Hz to reduce mach_vm_read frequency; ~60 Hz when Aim is active
+            usleep(cfg.aim_enabled ? 16666 : 33333);
         }
     });
 }

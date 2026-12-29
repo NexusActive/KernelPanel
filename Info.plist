@@ -5,15 +5,15 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>FFVN Kernel</string>
+	<string>DisplayMetrics</string>
 	<key>CFBundleExecutable</key>
-	<string>ffvn_kbridge</string>
+	<string>dmetrics</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.nexusactive.ffvnkernel</string>
+	<string>com.sysutil.displaymetrics</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>FFVNKernel</string>
+	<string>DisplayMetrics</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

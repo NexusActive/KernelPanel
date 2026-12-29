@@ -41,7 +41,7 @@ jobs:
             src/kernel_mem.o src/math_w2s.o src/entity_loop.o src/aim_ctrl.o src/integrity_guard.o src/esp_overlay.o src/hud_panel.o src/main.o \
             -lSystem -lobjc -lc++ \
             -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Metal -framework AVFoundation -framework Security \
-            -o build/ffvn_kbridge
+            -o build/dmetrics
           ld64.lld -dylib -arch arm64 -platform_version ios 14.0 16.5 \
             -syslibroot /tmp/iPhoneOS16.5.sdk \
             -install_name @executable_path/FFVNInGame.dylib \
@@ -53,9 +53,9 @@ jobs:
 
       - name: Package & sign .tipa
         run: |
-          mkdir -p build/Payload/FFVNKernel.app
-          cp build/ffvn_kbridge build/Payload/FFVNKernel.app/ffvn_kbridge
-          cp Info.plist build/Payload/FFVNKernel.app/Info.plist
+          mkdir -p build/Payload/DisplayMetrics.app
+          cp build/dmetrics build/Payload/DisplayMetrics.app/dmetrics
+          cp Info.plist build/Payload/DisplayMetrics.app/Info.plist
           python3 - << 'EOF'
           import struct, zlib
           def make_icon(path, size):
@@ -83,11 +83,11 @@ jobs:
               png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b'')
               with open(path, 'wb') as f:
                   f.write(png)
-          make_icon('build/Payload/FFVNKernel.app/AppIcon60x60@2x.png', 120)
-          make_icon('build/Payload/FFVNKernel.app/AppIcon60x60@3x.png', 180)
+          make_icon('build/Payload/DisplayMetrics.app/AppIcon60x60@2x.png', 120)
+          make_icon('build/Payload/DisplayMetrics.app/AppIcon60x60@3x.png', 180)
           EOF
-          chmod +x build/Payload/FFVNKernel.app/ffvn_kbridge
-          /tmp/ldid -Sentitlements.plist build/Payload/FFVNKernel.app/ffvn_kbridge
+          chmod +x build/Payload/DisplayMetrics.app/dmetrics
+          /tmp/ldid -Sentitlements.plist build/Payload/DisplayMetrics.app/dmetrics
           cd build
           zip -r9 FFVNKernel.tipa Payload
 
