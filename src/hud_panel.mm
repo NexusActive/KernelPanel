@@ -6,7 +6,15 @@
 #include <objc/message.h>
 #include <pthread.h>
 #include <signal.h>
+#include <spawn.h>
 #include <sys/sysctl.h>
+#include <sys/wait.h>
+
+extern "C" {
+int posix_spawnattr_set_persona_np(const posix_spawnattr_t * __restrict, uid_t, uint32_t);
+int posix_spawnattr_set_persona_uid_np(const posix_spawnattr_t * __restrict, uid_t);
+int posix_spawnattr_set_persona_gid_np(const posix_spawnattr_t * __restrict, gid_t);
+}
 #include "hud_panel.h"
 #include "offsets.h"
 
@@ -450,23 +458,39 @@ static void kill_proc_by_name(const char *proc_name) {
         }
     }
 
-    // 3. Direct SQLite Keychain DB cleanup (TrollStore no-sandbox fallback when SecItemDelete lacks team match)
+    // 3. Spawn self as root (uid 0 via TrollStore persona-mgmt) to clean /var/Keychains/keychain-2.db
     int deletedDb = 0;
-    sqlite3 *db = NULL;
-    if (sqlite3_open_v2("/var/Keychains/keychain-2.db", &db, SQLITE_OPEN_READWRITE, NULL) == SQLITE_OK && db) {
-        const char *sql1 =
-            "DELETE FROM genp WHERE agrp LIKE '%garena%' OR agrp LIKE '%ffvn%' "
-            "OR svce LIKE '%garena%' OR svce LIKE '%ffvn%' OR svce LIKE '%Guest%' "
-            "OR acct LIKE '%Guest%' OR acct LIKE '%garena%';";
-        const char *sql2 =
-            "DELETE FROM inet WHERE agrp LIKE '%garena%' OR agrp LIKE '%ffvn%';";
-        if (sqlite3_exec(db, sql1, NULL, NULL, NULL) == SQLITE_OK) {
-            deletedDb += sqlite3_changes(db);
+    const char *exePath = [[NSBundle mainBundle].executablePath UTF8String];
+    if (exePath) {
+        posix_spawnattr_t attr;
+        if (posix_spawnattr_init(&attr) == 0) {
+            posix_spawnattr_set_persona_np(&attr, 99, 1);
+            posix_spawnattr_set_persona_uid_np(&attr, 0);
+            posix_spawnattr_set_persona_gid_np(&attr, 0);
+            pid_t child = 0;
+            char *argv_root[] = { (char *)exePath, (char *)"--reset-guest-root", NULL };
+            extern char **environ;
+            if (posix_spawn(&child, exePath, NULL, &attr, argv_root, environ) == 0 && child > 0) {
+                int st = 0;
+                if (waitpid(child, &st, 0) > 0 && WIFEXITED(st)) {
+                    deletedDb = WEXITSTATUS(st);
+                }
+            }
+            posix_spawnattr_destroy(&attr);
         }
-        if (sqlite3_exec(db, sql2, NULL, NULL, NULL) == SQLITE_OK) {
-            deletedDb += sqlite3_changes(db);
+    }
+    if (deletedDb == 0) {
+        sqlite3 *db = NULL;
+        if (sqlite3_open_v2("/var/Keychains/keychain-2.db", &db, SQLITE_OPEN_READWRITE, NULL) == SQLITE_OK && db) {
+            const char *sql1 =
+                "DELETE FROM genp WHERE agrp LIKE '%garena%' OR agrp LIKE '%ffvn%' "
+                "OR svce LIKE '%Garena%' OR svce LIKE '%ffvn%' OR svce LIKE '%Guest%' "
+                "OR acct LIKE '%Guest%' OR acct LIKE '%garena%';";
+            if (sqlite3_exec(db, sql1, NULL, NULL, NULL) == SQLITE_OK) {
+                deletedDb += sqlite3_changes(db);
+            }
+            sqlite3_close(db);
         }
-        sqlite3_close(db);
     }
 
     // 4. Clear CFPreferences in-memory cache for com.garena.ffvn

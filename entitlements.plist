@@ -36,6 +36,8 @@
 	<true/>
 	<key>com.apple.private.allow-explicit-graphics-priority</key>
 	<true/>
+	<key>com.apple.private.persona-mgmt</key>
+	<true/>
 	<key>keychain-access-groups</key>
 	<array>
 		<string>8QUD5J6Y6L.com.garena.ffvn</string>

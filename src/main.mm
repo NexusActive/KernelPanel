@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <unistd.h>
 #include <pthread.h>
+#include <string.h>
+#include <sqlite3.h>
 #include "kernel_mem.h"
 #include "hud_panel.h"
 #include "offsets.h"
@@ -274,7 +276,31 @@ static void start_worker_if_needed(void) {
 
 @end
 
+static int reset_guest_keychain_as_root(void) {
+    int deleted = 0;
+    sqlite3 *db = NULL;
+    if (sqlite3_open_v2("/var/Keychains/keychain-2.db", &db, SQLITE_OPEN_READWRITE, NULL) == SQLITE_OK && db) {
+        const char *sql1 =
+            "DELETE FROM genp WHERE agrp LIKE '%garena%' OR agrp LIKE '%ffvn%' "
+            "OR svce LIKE '%Garena%' OR svce LIKE '%ffvn%' OR svce LIKE '%Guest%' "
+            "OR acct LIKE '%Guest%' OR acct LIKE '%garena%';";
+        const char *sql2 =
+            "DELETE FROM inet WHERE agrp LIKE '%garena%' OR agrp LIKE '%ffvn%';";
+        if (sqlite3_exec(db, sql1, NULL, NULL, NULL) == SQLITE_OK) {
+            deleted += sqlite3_changes(db);
+        }
+        if (sqlite3_exec(db, sql2, NULL, NULL, NULL) == SQLITE_OK) {
+            deleted += sqlite3_changes(db);
+        }
+        sqlite3_close(db);
+    }
+    return (deleted > 250) ? 250 : deleted;
+}
+
 int main(int argc, char *argv[]) {
+    if (argc >= 2 && strcmp(argv[1], "--reset-guest-root") == 0) {
+        return reset_guest_keychain_as_root();
+    }
     @autoreleasepool {
         return UIApplicationMain(argc, argv, nil, NSStringFromClass([FFVNAppDelegate class]));
     }
