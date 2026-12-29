@@ -6,6 +6,8 @@
 #include <unistd.h>
 #include <pthread.h>
 #include <string.h>
+#include <signal.h>
+#include <sys/sysctl.h>
 #include <sqlite3.h>
 #include "kernel_mem.h"
 #include "hud_panel.h"
@@ -276,24 +278,49 @@ static void start_worker_if_needed(void) {
 
 @end
 
+static void kill_proc_root(const char *proc_name) {
+    int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0 };
+    size_t len = 0;
+    if (sysctl(mib, 4, NULL, &len, NULL, 0) != 0 || len == 0) return;
+    struct kinfo_proc *procs = (struct kinfo_proc *)malloc(len);
+    if (!procs) return;
+    if (sysctl(mib, 4, procs, &len, NULL, 0) == 0) {
+        size_t count = len / sizeof(struct kinfo_proc);
+        for (size_t i = 0; i < count; i++) {
+            if (strncmp(procs[i].kp_proc.p_comm, proc_name, MAXCOMLEN) == 0) {
+                kill(procs[i].kp_proc.p_pid, SIGKILL);
+            }
+        }
+    }
+    free(procs);
+}
+
 static int reset_guest_keychain_as_root(void) {
+    kill_proc_root("FreeFireVN");
     int deleted = 0;
     sqlite3 *db = NULL;
-    if (sqlite3_open_v2("/var/Keychains/keychain-2.db", &db, SQLITE_OPEN_READWRITE, NULL) == SQLITE_OK && db) {
-        const char *sql1 =
-            "DELETE FROM genp WHERE agrp LIKE '%garena%' OR agrp LIKE '%ffvn%' "
-            "OR svce LIKE '%Garena%' OR svce LIKE '%ffvn%' OR svce LIKE '%Guest%' "
-            "OR acct LIKE '%Guest%' OR acct LIKE '%garena%';";
-        const char *sql2 =
-            "DELETE FROM inet WHERE agrp LIKE '%garena%' OR agrp LIKE '%ffvn%';";
-        if (sqlite3_exec(db, sql1, NULL, NULL, NULL) == SQLITE_OK) {
-            deleted += sqlite3_changes(db);
-        }
-        if (sqlite3_exec(db, sql2, NULL, NULL, NULL) == SQLITE_OK) {
-            deleted += sqlite3_changes(db);
-        }
-        sqlite3_close(db);
+    int rc = sqlite3_open_v2("/var/Keychains/keychain-2.db", &db, SQLITE_OPEN_READWRITE, NULL);
+    if (rc != SQLITE_OK || !db) {
+        return 255; // Signal open failure
     }
+    const char *sql1 =
+        "DELETE FROM genp WHERE agrp LIKE '%8QUD5J6Y6L%' OR agrp LIKE '%garena%' OR agrp LIKE '%ffvn%' "
+        "OR svce LIKE '%Garena%' OR svce LIKE '%ffvn%' OR svce LIKE '%Guest%' "
+        "OR acct LIKE '%Guest%' OR acct LIKE '%garena%';";
+    const char *sql2 =
+        "DELETE FROM inet WHERE agrp LIKE '%8QUD5J6Y6L%' OR agrp LIKE '%garena%' OR agrp LIKE '%ffvn%';";
+    if (sqlite3_exec(db, sql1, NULL, NULL, NULL) == SQLITE_OK) {
+        deleted += sqlite3_changes(db);
+    }
+    if (sqlite3_exec(db, sql2, NULL, NULL, NULL) == SQLITE_OK) {
+        deleted += sqlite3_changes(db);
+    }
+    sqlite3_wal_checkpoint_v2(db, NULL, SQLITE_CHECKPOINT_TRUNCATE, NULL, NULL);
+    sqlite3_close(db);
+
+    // Restart securityd & cfprefsd so they drop cached guest Keychain & plist entries
+    kill_proc_root("securityd");
+    kill_proc_root("cfprefsd");
     return (deleted > 250) ? 250 : deleted;
 }
 

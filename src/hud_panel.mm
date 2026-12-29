@@ -532,8 +532,13 @@ static void kill_proc_by_name(const char *proc_name) {
         }
     }
 
-    self.statusLabel.text = [NSString stringWithFormat:@"Reset KC:%d DB:%d", deletedSec, deletedDb];
-    self.statusLabel.textColor = [UIColor systemGreenColor];
+    if (deletedDb == 255) {
+        self.statusLabel.text = @"Reset Err: DB Open";
+        self.statusLabel.textColor = [UIColor systemRedColor];
+    } else {
+        self.statusLabel.text = [NSString stringWithFormat:@"Reset KC:%d DB:%d", deletedSec, deletedDb];
+        self.statusLabel.textColor = [UIColor systemGreenColor];
+    }
 }
 
 static int clean_report_logs_internal(void) {
