@@ -107,6 +107,7 @@ static AppConfig default_config(void) {
     cfg.aim_fov_deg       = 12.0f;
     cfg.aim_smooth        = 3.5f;
     cfg.max_aim_step_deg  = 8.0f;
+    cfg.recoil_delay      = 0.15f;
     cfg.skip_knocked      = true;
     cfg.skip_bots         = false;
     cfg.visible_only      = true;

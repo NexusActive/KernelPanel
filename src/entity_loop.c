@@ -77,6 +77,12 @@ static bool read_transform_pos(const KernelContext *ctx, uint64_t transform_obj,
     return read_native_transform_pos(ctx, tf_native, out_pos);
 }
 
+static bool read_transform_node_pos(const KernelContext *ctx, uint64_t node_ptr, Vec3 *out_pos) {
+    if (node_ptr < 0x100000ULL || !out_pos) return false;
+    uint64_t tf_obj = kmem_read_u64(ctx, node_ptr + OFF_TRANSFORM_NODE_TF);
+    return read_transform_pos(ctx, tf_obj, out_pos);
+}
+
 static bool read_component_pos(const KernelContext *ctx, uint64_t comp_obj, Vec3 *out_pos) {
     if (comp_obj < 0x100000ULL || !out_pos) return false;
     uint64_t comp_native = kmem_read_u64(ctx, comp_obj + OFF_UNITY_OBJ_NATIVE_PTR);
@@ -350,8 +356,11 @@ uint32_t entity_collect_frame(
         if (snap.is_dead) continue;
 
         read_player_hp(ctx, p, &snap.hp, &snap.max_hp);
-        if (snap.max_hp > 0 && snap.hp <= 0) {
+        if (snap.max_hp <= 0 || snap.hp <= 0) {
             snap.is_dead = true;
+            continue;
+        }
+        if (local_team >= 1 && p_team <= 0) {
             continue;
         }
 
@@ -360,17 +369,34 @@ uint32_t entity_collect_frame(
             if (!read_transform_pos(ctx, tf_obj, &snap.root_pos)) continue;
         }
 
-        snap.head_pos = snap.root_pos;
-        snap.head_pos.y += snap.is_knocked ? 0.55f : 1.62f;
-        snap.neck_pos = snap.root_pos;
-        snap.neck_pos.y += snap.is_knocked ? 0.48f : 1.42f;
-        snap.torso_pos = snap.root_pos;
-        snap.torso_pos.y += snap.is_knocked ? 0.36f : 1.12f;
-        snap.hip_pos = snap.root_pos;
-        snap.hip_pos.y += snap.is_knocked ? 0.30f : 0.95f;
+        // Skeletal bone lookup: Head (0xA98 -> 0x720), Torso/Spine (0xA80 -> 0xAA0 -> 0x728), Neck (lerp)
+        bool got_head = read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_HEAD_BONE), &snap.head_pos) ||
+                        read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_HEAD_NODE), &snap.head_pos);
+        if (!got_head) {
+            snap.head_pos = snap.root_pos;
+            snap.head_pos.y += snap.is_knocked ? 0.55f : 1.62f;
+        }
+
+        bool got_hip = read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_HIPS_BONE), &snap.hip_pos) ||
+                       read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_HIP_NODE), &snap.hip_pos);
+        if (!got_hip) {
+            snap.hip_pos = snap.root_pos;
+            snap.hip_pos.y += snap.is_knocked ? 0.30f : 0.95f;
+        }
+
+        bool got_spine = read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_SPINE_BONE), &snap.torso_pos);
+        if (!got_spine) {
+            snap.torso_pos.x = snap.hip_pos.x + 0.35f * (snap.head_pos.x - snap.hip_pos.x);
+            snap.torso_pos.y = snap.hip_pos.y + 0.35f * (snap.head_pos.y - snap.hip_pos.y);
+            snap.torso_pos.z = snap.hip_pos.z + 0.35f * (snap.head_pos.z - snap.hip_pos.z);
+        }
+
+        snap.neck_pos.x = snap.torso_pos.x + 0.65f * (snap.head_pos.x - snap.torso_pos.x);
+        snap.neck_pos.y = snap.torso_pos.y + 0.65f * (snap.head_pos.y - snap.torso_pos.y);
+        snap.neck_pos.z = snap.torso_pos.z + 0.65f * (snap.head_pos.z - snap.torso_pos.z);
 
         snap.distance = math_vec3_dist(local_cam_pos, snap.head_pos);
-        if (snap.distance > 450.0f) continue;
+        if (snap.distance < 0.5f || snap.distance > 450.0f) continue;
 
         uint64_t nick_ptr = kmem_read_u64(ctx, p + OFF_PLAYER_ORIGINAL_NICKNAME);
         kmem_read_il2cpp_string(ctx, nick_ptr, snap.nickname, sizeof(snap.nickname));

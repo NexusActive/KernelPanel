@@ -179,9 +179,13 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
 
     if (!self.entities || self.entityCount == 0) return;
 
-    NSDictionary *labelAttrs = @{
-        NSFontAttributeName: [UIFont systemFontOfSize:9.0 weight:UIFontWeightMedium],
+    NSDictionary *nameAttrs = @{
+        NSFontAttributeName: [UIFont systemFontOfSize:8.5 weight:UIFontWeightMedium],
         NSForegroundColorAttributeName: [UIColor whiteColor]
+    };
+    NSDictionary *distAttrs = @{
+        NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:8.5 weight:UIFontWeightSemibold],
+        NSForegroundColorAttributeName: [UIColor colorWithRed:0.95 green:0.85 blue:0.35 alpha:1.0]
     };
 
     for (uint32_t i = 0; i < self.entityCount; i++) {
@@ -193,6 +197,7 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
         CGFloat boxW = boxH * 0.52;
         CGFloat boxX = e.screen_head.x - boxW * 0.5;
         CGFloat boxY = e.screen_head.y - boxH * 0.10;
+        CGFloat centerX = boxX + boxW * 0.5;
 
         // White for real players, Red for bots (Orange if knocked)
         UIColor *lineColor = e.is_bot ? [UIColor redColor] : [UIColor whiteColor];
@@ -208,7 +213,7 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
             CGContextSetStrokeColorWithColor(cg, [lineColor colorWithAlphaComponent:0.75].CGColor);
             CGContextSetLineWidth(cg, 1.0);
             CGContextMoveToPoint(cg, w * 0.5, 0.0);
-            CGContextAddLineToPoint(cg, e.screen_head.x, boxY);
+            CGContextAddLineToPoint(cg, centerX, boxY);
             CGContextStrokePath(cg);
         }
 
@@ -221,11 +226,19 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
             CGContextFillRect(cg, CGRectMake(barX, boxY + boxH * (1.0 - hpFrac), 3.0, boxH * hpFrac));
         }
 
-        if (self.config.esp_names || self.config.esp_distance) {
-            NSString *tag = [NSString stringWithFormat:@"%s [%.0fm]",
-                             self.config.esp_names ? e.nickname : "",
-                             self.config.esp_distance ? e.distance : 0.0f];
-            [tag drawAtPoint:CGPointMake(boxX, boxY - 13.0) withAttributes:labelAttrs];
+        if (self.config.esp_names && e.nickname[0] != '\0') {
+            NSString *rawName = [NSString stringWithUTF8String:e.nickname];
+            if (rawName.length > 10) {
+                rawName = [[rawName substringToIndex:10] stringByAppendingString:@".."];
+            }
+            CGSize nSz = [rawName sizeWithAttributes:nameAttrs];
+            [rawName drawAtPoint:CGPointMake(centerX - nSz.width * 0.5, boxY - nSz.height - 2.0) withAttributes:nameAttrs];
+        }
+
+        if (self.config.esp_distance) {
+            NSString *distStr = [NSString stringWithFormat:@"%.0fm", e.distance];
+            CGSize dSz = [distStr sizeWithAttributes:distAttrs];
+            [distStr drawAtPoint:CGPointMake(centerX - dSz.width * 0.5, boxY + boxH + 2.0) withAttributes:distAttrs];
         }
     }
 }

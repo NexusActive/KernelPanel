@@ -185,8 +185,9 @@ static FFVNHUDViewController *g_hud_vc = nil;
     [boneSeg addTarget:self action:@selector(onBoneChanged:) forControlEvents:UIControlEventValueChanged];
     [self.aimStack addArrangedSubview:boneSeg];
 
-    [self addSlider:@"FOV (°)"     tag:300 min:2.0f max:45.0f val:snap.aim_fov_deg to:self.aimStack];
-    [self addSlider:@"Smooth"      tag:301 min:1.0f max:10.0f val:snap.aim_smooth  to:self.aimStack];
+    [self addSlider:@"FOV (°)"          tag:300 min:2.0f max:45.0f val:snap.aim_fov_deg  to:self.aimStack];
+    [self addSlider:@"Smooth"           tag:301 min:1.0f max:10.0f val:snap.aim_smooth   to:self.aimStack];
+    [self addSlider:@"Recoil Delay (s)" tag:302 min:0.0f max:1.0f  val:snap.recoil_delay to:self.aimStack];
 
     [self addToggle:@"Aim on Scope Only"   tag:403 on:snap.aim_ads_only           to:self.guardStack];
     [self addSlider:@"Write Interval (ms)" tag:401 min:16.0f max:150.0f val:(float)snap.write_interval_ms to:self.guardStack];
@@ -350,14 +351,19 @@ static FFVNHUDViewController *g_hud_vc = nil;
     pthread_mutex_lock(&g_cfg_lock);
     if (sl.tag == 300) g_cfg.aim_fov_deg = sl.value;
     else if (sl.tag == 301) g_cfg.aim_smooth = sl.value;
+    else if (sl.tag == 302) g_cfg.recoil_delay = sl.value;
     else if (sl.tag == 401) g_cfg.write_interval_ms = (uint32_t)sl.value;
     else if (sl.tag == 402) g_cfg.max_aim_step_deg = sl.value;
     pthread_mutex_unlock(&g_cfg_lock);
 
     UILabel *lbl = (UILabel *)[self.view viewWithTag:sl.tag + 1000];
     if (lbl) {
-        NSString *prefix = (sl.tag == 300) ? @"FOV (°)" : (sl.tag == 301 ? @"Smooth" : (sl.tag == 402 ? @"Max Aim Step (°)" : @"Write Interval (ms)"));
-        lbl.text = [NSString stringWithFormat:@"%@: %.1f", prefix, sl.value];
+        NSString *prefix = @"Write Interval (ms)";
+        if (sl.tag == 300) prefix = @"FOV (°)";
+        else if (sl.tag == 301) prefix = @"Smooth";
+        else if (sl.tag == 302) prefix = @"Recoil Delay (s)";
+        else if (sl.tag == 402) prefix = @"Max Aim Step (°)";
+        lbl.text = [NSString stringWithFormat:@"%@: %.2f", prefix, sl.value];
     }
 }
 

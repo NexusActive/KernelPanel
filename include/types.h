@@ -78,6 +78,7 @@ typedef struct {
     float      aim_fov_deg;
     float      aim_smooth;
     float      max_aim_step_deg;
+    float      recoil_delay;
     bool       skip_knocked;
     bool       skip_bots;
     bool       visible_only;

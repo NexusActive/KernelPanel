@@ -57,15 +57,37 @@ void aim_ctrl_tick(
     float screen_h,
     uint64_t now_ms
 ) {
-    if (!ctx || !ctx->attached || !cfg || !cfg->aim_enabled) return;
-    if (local_player_ptr < 0x100000ULL) return;
+    static uint64_t s_engage_ms = 0;
+
+    if (!ctx || !ctx->attached || !cfg || !cfg->aim_enabled) {
+        s_engage_ms = 0;
+        return;
+    }
+    if (local_player_ptr < 0x100000ULL) {
+        s_engage_ms = 0;
+        return;
+    }
 
     if (cfg->aim_ads_only && !entity_read_local_is_sighting(ctx, local_player_ptr)) {
+        s_engage_ms = 0;
         return;
     }
 
     const EntitySnapshot *target = select_best_target(entities, count, cfg, screen_w, screen_h);
-    if (!target) return;
+    if (!target) {
+        s_engage_ms = 0;
+        return;
+    }
+
+    if (s_engage_ms == 0) {
+        s_engage_ms = now_ms;
+    }
+    float rdelay = cfg->recoil_delay;
+    if (rdelay < 0.0f) rdelay = 0.0f;
+    if (rdelay > 1.0f) rdelay = 1.0f;
+    if (now_ms - s_engage_ms < (uint64_t)(rdelay * 1000.0f)) {
+        return;
+    }
 
     if (!antiban_allow_target_switch(target->player_ptr, now_ms)) return;
     if (!antiban_allow_write(now_ms, cfg->write_interval_ms)) return;
