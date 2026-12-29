@@ -97,6 +97,7 @@
 #define DATAPOOL_IDX_CUR_HP             0
 #define DATAPOOL_IDX_MAX_HP             1
 #define DATAPOOL_IDX_IS_SIGHTING        12
+#define DATAPOOL_IDX_TEAM_ID            34
 
 // COW.GamePlay.FollowCamera Field Offsets
 #define OFF_FOLLOWCAM_RIGHT_OFFSET      0x0078ULL

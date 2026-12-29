@@ -190,34 +190,25 @@ static bool read_player_visible(const KernelContext *ctx, uint64_t player_ptr) {
     return (mode == 1U) ? (mask != 0U) : (mask == 0xFFFFFFFFU);
 }
 
-static void read_player_hp(const KernelContext *ctx, uint64_t player_ptr, int32_t *out_hp, int32_t *out_max_hp) {
-    *out_hp = 0;
-    *out_max_hp = 0;
-
+static int32_t read_datapool_i32(const KernelContext *ctx, uint64_t player_ptr, uint32_t idx) {
     uint64_t pool = kmem_read_u64(ctx, player_ptr + OFF_PLAYER_DATA_POOL);
-    if (pool < 0x100000ULL) return;
-
+    if (pool < 0x100000ULL) return 0;
     uint64_t datas = kmem_read_u64(ctx, pool + OFF_DATAPOOL_DATAS);
-    if (datas < 0x100000ULL) return;
-
+    if (datas < 0x100000ULL) return 0;
     uint32_t arr_len = kmem_read_u32(ctx, datas + OFF_ARRAY_LENGTH);
-    if (arr_len < 2 || arr_len > 1024) return;
-
-    uint64_t entries[2] = {0, 0};
-    if (!kmem_read(ctx, datas + OFF_ARRAY_DATA, entries, sizeof(entries))) return;
-
-    for (int idx = 0; idx < 2; idx++) {
-        if (entries[idx] < 0x100000ULL) continue;
-        uint64_t raw = kmem_read_u64(ctx, entries[idx] + OFF_DATAPOOL_ENTRY_VALUE);
-        int32_t val = 0;
-        if (raw >= 0x100000ULL && raw < 0x0000800000000000ULL) {
-            val = (int32_t)kmem_read_u32(ctx, raw);
-        } else {
-            val = (int32_t)(raw & 0xFFFFFFFFULL);
-        }
-        if (idx == 0) *out_hp = val;
-        else          *out_max_hp = val;
+    if (idx >= arr_len || arr_len > 1024) return 0;
+    uint64_t entry = kmem_read_u64(ctx, datas + OFF_ARRAY_DATA + (uint64_t)idx * 8ULL);
+    if (entry < 0x100000ULL) return 0;
+    uint64_t raw = kmem_read_u64(ctx, entry + OFF_DATAPOOL_ENTRY_VALUE);
+    if (raw >= 0x100000ULL && raw < 0x0000800000000000ULL) {
+        return (int32_t)kmem_read_u32(ctx, raw);
     }
+    return (int32_t)(raw & 0xFFFFFFFFULL);
+}
+
+static void read_player_hp(const KernelContext *ctx, uint64_t player_ptr, int32_t *out_hp, int32_t *out_max_hp) {
+    *out_hp     = read_datapool_i32(ctx, player_ptr, DATAPOOL_IDX_CUR_HP);
+    *out_max_hp = read_datapool_i32(ctx, player_ptr, DATAPOOL_IDX_MAX_HP);
 }
 
 bool entity_resolve_frame_pointers(
@@ -329,9 +320,9 @@ uint32_t entity_collect_frame(
 ) {
     if (!ctx || !ctx->attached || !player_ptrs || !out_list) return 0;
 
-    uint32_t local_team = 0;
+    int32_t local_team = 0;
     if (local_player_ptr >= 0x100000ULL) {
-        local_team = kmem_read_u32(ctx, local_player_ptr + OFF_PLAYER_TEAM_MODE_ID);
+        local_team = read_datapool_i32(ctx, local_player_ptr, DATAPOOL_IDX_TEAM_ID);
     }
 
     uint32_t count = 0;
@@ -342,8 +333,9 @@ uint32_t entity_collect_frame(
         EntitySnapshot snap;
         memset(&snap, 0, sizeof(snap));
         snap.player_ptr = p;
-        snap.team_id = kmem_read_u32(ctx, p + OFF_PLAYER_TEAM_MODE_ID);
-        snap.is_teammate = (local_team != 0 && snap.team_id == local_team);
+        int32_t p_team = read_datapool_i32(ctx, p, DATAPOOL_IDX_TEAM_ID);
+        snap.team_id = (uint32_t)p_team;
+        snap.is_teammate = (local_team >= 1 && p_team == local_team);
         if (snap.is_teammate) continue;
 
         uint8_t knocked = 0, die_para = 0, is_bot = 0;
