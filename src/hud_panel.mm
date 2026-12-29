@@ -18,7 +18,8 @@ extern "C" void ffvn_apply_device_orientation(UIWindow *window, UIView *rootView
 
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     UIView *hit = [super hitTest:point withEvent:event];
-    if (hit == self || hit == self.rootViewController.view) {
+    if (hit == self || hit == self.rootViewController.view ||
+        (hit && hit.superview == self.rootViewController.view && hit.tag == 9999)) {
         return nil; // Pass game touches through when not touching icon/panel
     }
     return hit;
@@ -31,6 +32,7 @@ static void (*g_attach_cb)(void) = NULL;
 static FFVNPassthroughWindow *g_hud_window = nil;
 
 @interface FFVNHUDViewController : UIViewController
+@property (nonatomic, strong) UIView *contentView;
 @property (nonatomic, strong) UIButton *floatingIcon;
 @property (nonatomic, strong) UIView *panelCard;
 @property (nonatomic, strong) UILabel *statusLabel;
@@ -49,6 +51,11 @@ static FFVNHUDViewController *g_hud_vc = nil;
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor clearColor];
 
+    self.contentView = [[UIView alloc] initWithFrame:self.view.bounds];
+    self.contentView.tag = 9999;
+    self.contentView.backgroundColor = [UIColor clearColor];
+    [self.view addSubview:self.contentView];
+
     // 1. Draggable Floating Icon (46x46pt)
     self.floatingIcon = [UIButton buttonWithType:UIButtonTypeCustom];
     self.floatingIcon.frame = CGRectMake(24.0, 90.0, 46.0, 46.0);
@@ -63,7 +70,7 @@ static FFVNHUDViewController *g_hud_vc = nil;
 
     UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(onIconPan:)];
     [self.floatingIcon addGestureRecognizer:pan];
-    [self.view addSubview:self.floatingIcon];
+    [self.contentView addSubview:self.floatingIcon];
 
     // 2. Compact 310pt Floating Panel (hidden until icon tapped)
     self.panelCard = [[UIView alloc] init];
@@ -73,11 +80,11 @@ static FFVNHUDViewController *g_hud_vc = nil;
     self.panelCard.layer.borderWidth = 1.0;
     self.panelCard.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.14].CGColor;
     self.panelCard.hidden = YES;
-    [self.view addSubview:self.panelCard];
+    [self.contentView addSubview:self.panelCard];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.panelCard.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [self.panelCard.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+        [self.panelCard.centerXAnchor constraintEqualToAnchor:self.contentView.centerXAnchor],
+        [self.panelCard.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor],
         [self.panelCard.widthAnchor constraintEqualToConstant:310.0]
     ]];
 
@@ -223,14 +230,14 @@ static FFVNHUDViewController *g_hud_vc = nil;
 }
 
 - (void)onIconPan:(UIPanGestureRecognizer *)pan {
-    CGPoint delta = [pan translationInView:self.view];
+    CGPoint delta = [pan translationInView:self.contentView];
     CGPoint center = self.floatingIcon.center;
-    CGRect bounds = self.view.bounds;
+    CGRect bounds = self.contentView.bounds;
     CGFloat half = self.floatingIcon.bounds.size.width * 0.5;
     center.x = fmax(half + 6.0, fmin(bounds.size.width - half - 6.0, center.x + delta.x));
     center.y = fmax(half + 20.0, fmin(bounds.size.height - half - 20.0, center.y + delta.y));
     self.floatingIcon.center = center;
-    [pan setTranslation:CGPointZero inView:self.view];
+    [pan setTranslation:CGPointZero inView:self.contentView];
 }
 
 - (void)onTabChanged {
@@ -272,6 +279,13 @@ static FFVNHUDViewController *g_hud_vc = nil;
     }
 }
 
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (g_hud_window && self.contentView) {
+        ffvn_apply_device_orientation(g_hud_window, self.contentView);
+    }
+}
+
 - (void)onAttachTapped {
     if (g_attach_cb) {
         g_attach_cb();
@@ -299,9 +313,9 @@ extern "C" void hud_panel_init(AppConfig initial_cfg, void (*on_attach_tap)(void
 
         g_hud_vc = [[FFVNHUDViewController alloc] init];
         g_hud_window.rootViewController = g_hud_vc;
-        g_hud_window.hidden = NO;
+        [g_hud_window makeKeyAndVisible];
         [[UIDevice currentDevice] beginGeneratingDeviceOrientationNotifications];
-        ffvn_apply_device_orientation(g_hud_window, g_hud_vc.view);
+        ffvn_apply_device_orientation(g_hud_window, g_hud_vc.contentView);
         ffvn_host_window_systemwide(g_hud_window, 100001.0);
 
         [[NSNotificationCenter defaultCenter] addObserverForName:UIDeviceOrientationDidChangeNotification
@@ -309,8 +323,8 @@ extern "C" void hud_panel_init(AppConfig initial_cfg, void (*on_attach_tap)(void
                                                            queue:[NSOperationQueue mainQueue]
                                                       usingBlock:^(NSNotification *note) {
             (void)note;
-            if (g_hud_window && g_hud_vc) {
-                ffvn_apply_device_orientation(g_hud_window, g_hud_vc.view);
+            if (g_hud_window && g_hud_vc && g_hud_vc.contentView) {
+                ffvn_apply_device_orientation(g_hud_window, g_hud_vc.contentView);
             }
         }];
 

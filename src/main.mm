@@ -205,12 +205,6 @@ static void start_worker_if_needed(void) {
     (void)application;
     (void)launchOptions;
 
-    self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
-    UIViewController *root = [[UIViewController alloc] init];
-    root.view.backgroundColor = [UIColor colorWithRed:0.06 green:0.08 blue:0.12 alpha:1.0];
-    self.window.rootViewController = root;
-    [self.window makeKeyAndVisible];
-
     esp_overlay_init();
     hud_panel_init(default_config(), on_attach_toggle);
     start_background_keepalive();

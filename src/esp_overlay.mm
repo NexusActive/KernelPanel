@@ -8,8 +8,8 @@
 
 static id g_window_hosting_ctrl = nil;
 
-extern "C" void ffvn_apply_device_orientation(UIWindow *window, UIView *rootView) {
-    if (!window || !rootView) return;
+extern "C" void ffvn_apply_device_orientation(UIWindow *window, UIView *contentView) {
+    if (!window || !contentView) return;
     UIScreen *scr = [UIScreen mainScreen];
     CGFloat scale = scr.scale > 0.0 ? scr.scale : 2.0;
     CGSize nativePx = scr.nativeBounds.size;
@@ -23,25 +23,38 @@ extern "C" void ffvn_apply_device_orientation(UIWindow *window, UIView *rootView
     if (!CGRectEqualToRect(window.frame, portFrame)) {
         window.frame = portFrame;
     }
+    if (window.rootViewController && window.rootViewController.view != contentView) {
+        if (!CGRectEqualToRect(window.rootViewController.view.frame, portFrame)) {
+            window.rootViewController.view.frame = portFrame;
+        }
+    }
 
-    UIDeviceOrientation orient = [UIDevice currentDevice].orientation;
+    // Default to LandscapeLeft (Free Fire VN is landscape); ignore FaceUp/FaceDown/Unknown
+    static UIDeviceOrientation s_last_orient = UIDeviceOrientationLandscapeLeft;
+    UIDeviceOrientation raw = [UIDevice currentDevice].orientation;
+    if (raw == UIDeviceOrientationPortrait ||
+        raw == UIDeviceOrientationLandscapeLeft ||
+        raw == UIDeviceOrientationLandscapeRight) {
+        s_last_orient = raw;
+    }
+
     CGAffineTransform xf = CGAffineTransformIdentity;
     CGRect viewBounds = portFrame;
-    if (orient == UIDeviceOrientationLandscapeLeft) {
+    if (s_last_orient == UIDeviceOrientationLandscapeLeft) {
         viewBounds = CGRectMake(0.0, 0.0, portH, portW);
         xf = CGAffineTransformMakeRotation(M_PI_2);
-    } else if (orient == UIDeviceOrientationLandscapeRight) {
+    } else if (s_last_orient == UIDeviceOrientationLandscapeRight) {
         viewBounds = CGRectMake(0.0, 0.0, portH, portW);
         xf = CGAffineTransformMakeRotation(-M_PI_2);
     }
 
-    if (!CGAffineTransformEqualToTransform(rootView.transform, xf)) {
-        rootView.transform = xf;
+    if (!CGAffineTransformEqualToTransform(contentView.transform, xf)) {
+        contentView.transform = xf;
     }
-    if (!CGRectEqualToRect(rootView.bounds, viewBounds)) {
-        rootView.bounds = viewBounds;
+    if (!CGRectEqualToRect(contentView.bounds, viewBounds)) {
+        contentView.bounds = viewBounds;
     }
-    rootView.center = CGPointMake(portW * 0.5, portH * 0.5);
+    contentView.center = CGPointMake(portW * 0.5, portH * 0.5);
 }
 
 extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
@@ -214,7 +227,10 @@ extern "C" void esp_overlay_init(void) {
 
         g_overlay_view = [[FFVNOverlayView alloc] initWithFrame:bounds];
         UIViewController *vc = [[UIViewController alloc] init];
-        vc.view = g_overlay_view;
+        vc.view = [[UIView alloc] initWithFrame:bounds];
+        vc.view.backgroundColor = [UIColor clearColor];
+        vc.view.userInteractionEnabled = NO;
+        [vc.view addSubview:g_overlay_view];
         g_overlay_window.rootViewController = vc;
         g_overlay_window.hidden = NO;
 
