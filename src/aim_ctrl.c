@@ -4,11 +4,14 @@
 #include "types.h"
 #include <math.h>
 
+#define RAD2DEG 57.29577951308232f
+
 extern Quat  math_look_rotation(Vec3 from, Vec3 to);
 extern Quat  math_nlerp_clamped(Quat cur, Quat target, float t, float max_step_deg);
 extern bool  antiban_allow_write(uint64_t now_ms, uint32_t min_interval_ms);
 extern bool  antiban_allow_target_switch(uint64_t target_ptr, uint64_t now_ms);
 extern float antiban_next_jitter(float scale);
+extern bool  entity_read_local_is_sighting(const KernelContext *ctx, uint64_t local_player_ptr);
 
 static const EntitySnapshot *select_best_target(
     const EntitySnapshot *entities,
@@ -57,6 +60,10 @@ void aim_ctrl_tick(
     if (!ctx || !ctx->attached || !cfg || !cfg->aim_enabled) return;
     if (local_player_ptr < 0x100000ULL) return;
 
+    if (cfg->aim_ads_only && !entity_read_local_is_sighting(ctx, local_player_ptr)) {
+        return;
+    }
+
     const EntitySnapshot *target = select_best_target(entities, count, cfg, screen_w, screen_h);
     if (!target) return;
 
@@ -76,20 +83,31 @@ void aim_ctrl_tick(
         return;
     }
 
+    float dot = fabsf(current.x * desired.x + current.y * desired.y + current.z * desired.z + current.w * desired.w);
+    if (dot > 1.0f) dot = 1.0f;
+    float err_deg = 2.0f * acosf(dot) * RAD2DEG;
+
+    // Deadzone: skip unnecessary writes once crosshair is already within 0.35°
+    if (cfg->antiban_clamping && err_deg < 0.35f) {
+        return;
+    }
+
     float t = (cfg->aim_smooth <= 1.1f) ? 1.0f : (1.0f / cfg->aim_smooth);
     float max_step = cfg->antiban_clamping ? cfg->max_aim_step_deg : 180.0f;
 
     Quat next_rot = math_nlerp_clamped(current, desired, t, max_step);
     if (cfg->antiban_clamping) {
-        // Organic non-periodic micro-humanization
-        next_rot.x += antiban_next_jitter(0.00065f);
-        next_rot.y += antiban_next_jitter(0.00065f);
+        // Organic breathing sway + non-periodic micro-humanization
+        float sway = sinf((float)now_ms * 0.0045f) * 0.00045f;
+        next_rot.x += sway + antiban_next_jitter(0.00055f);
+        next_rot.y += antiban_next_jitter(0.00055f);
         float n = sqrtf(next_rot.x * next_rot.x + next_rot.y * next_rot.y + next_rot.z * next_rot.z + next_rot.w * next_rot.w);
         if (n > 1e-6f) {
             next_rot.x /= n; next_rot.y /= n; next_rot.z /= n; next_rot.w /= n;
         }
+        kmem_write(ctx, local_player_ptr + OFF_PLAYER_AIM_ROTATION_NET, &next_rot, sizeof(Quat));
+    } else {
+        kmem_write(ctx, local_player_ptr + OFF_PLAYER_AIM_ROTATION_NET, &next_rot, sizeof(Quat));
+        kmem_write(ctx, local_player_ptr + OFF_PLAYER_CURRENT_AIM_ROT, &next_rot, sizeof(Quat));
     }
-
-    kmem_write(ctx, local_player_ptr + OFF_PLAYER_AIM_ROTATION_NET, &next_rot, sizeof(Quat));
-    kmem_write(ctx, local_player_ptr + OFF_PLAYER_CURRENT_AIM_ROT, &next_rot, sizeof(Quat));
 }

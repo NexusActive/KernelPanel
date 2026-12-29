@@ -90,10 +90,13 @@
 #define OFF_PLAYER_CURRENT_AIM_ROT      0x1C94ULL
 #define OFF_PLAYER_IS_DIEING_PARACHUTE  0x25F0ULL
 
-// GCommon.ReplicationDataPool (CurHP = index 0, MaxHP = index 1)
+// GCommon.ReplicationDataPool (CurHP = 0, MaxHP = 1, IsSighting = 12)
 #define OFF_DATAPOOL_DATAS              0x0010ULL
 #define OFF_DATAPOOL_MAX_VAR_COUNT      0x0018ULL
 #define OFF_DATAPOOL_ENTRY_VALUE        0x0018ULL
+#define DATAPOOL_IDX_CUR_HP             0
+#define DATAPOOL_IDX_MAX_HP             1
+#define DATAPOOL_IDX_IS_SIGHTING        12
 
 // COW.GamePlay.FollowCamera Field Offsets
 #define OFF_FOLLOWCAM_RIGHT_OFFSET      0x0078ULL

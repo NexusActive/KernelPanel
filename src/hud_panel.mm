@@ -189,6 +189,7 @@ static FFVNHUDViewController *g_hud_vc = nil;
     [self addSlider:@"Smooth"      tag:301 min:1.0f max:10.0f val:snap.aim_smooth  to:self.aimStack];
 
     [self addToggle:@"Anti-Ban Guard"      tag:400 on:snap.antiban_clamping       to:self.guardStack];
+    [self addToggle:@"Aim on Scope Only"   tag:403 on:snap.aim_ads_only           to:self.guardStack];
     [self addSlider:@"Write Interval (ms)" tag:401 min:16.0f max:150.0f val:(float)snap.write_interval_ms to:self.guardStack];
     [self addSlider:@"Max Aim Step (°)"    tag:402 min:5.0f  max:45.0f  val:snap.max_aim_step_deg       to:self.guardStack];
 
@@ -341,6 +342,7 @@ static FFVNHUDViewController *g_hud_vc = nil;
         case 202: g_cfg.skip_bots        = sw.on; break;
         case 203: g_cfg.visible_only     = sw.on; break;
         case 400: g_cfg.antiban_clamping = sw.on; break;
+        case 403: g_cfg.aim_ads_only     = sw.on; break;
         default: break;
     }
     pthread_mutex_unlock(&g_cfg_lock);

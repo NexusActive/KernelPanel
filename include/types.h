@@ -82,6 +82,7 @@ typedef struct {
     bool       skip_bots;
     bool       visible_only;
     bool       antiban_clamping;
+    bool       aim_ads_only;
     uint32_t   write_interval_ms;
 } AppConfig;
 

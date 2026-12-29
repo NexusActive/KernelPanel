@@ -162,6 +162,26 @@ static uint64_t find_main_camera_from_gom(const KernelContext *ctx, uint32_t cam
     return 0;
 }
 
+bool entity_read_local_is_sighting(const KernelContext *ctx, uint64_t local_player_ptr) {
+    if (!ctx || !ctx->attached || local_player_ptr < 0x100000ULL) return false;
+    uint64_t pool = kmem_read_u64(ctx, local_player_ptr + OFF_PLAYER_DATA_POOL);
+    if (pool < 0x100000ULL) return false;
+    uint64_t datas = kmem_read_u64(ctx, pool + OFF_DATAPOOL_DATAS);
+    if (datas < 0x100000ULL) return false;
+    uint32_t arr_len = kmem_read_u32(ctx, datas + OFF_ARRAY_LENGTH);
+    if (arr_len <= DATAPOOL_IDX_IS_SIGHTING || arr_len > 1024) return false;
+    uint64_t entry = kmem_read_u64(ctx, datas + OFF_ARRAY_DATA + (uint64_t)DATAPOOL_IDX_IS_SIGHTING * 8ULL);
+    if (entry < 0x100000ULL) return false;
+    uint64_t raw = kmem_read_u64(ctx, entry + OFF_DATAPOOL_ENTRY_VALUE);
+    uint8_t val = 0;
+    if (raw >= 0x100000ULL && raw < 0x0000800000000000ULL) {
+        kmem_read(ctx, raw, &val, 1);
+    } else {
+        val = (uint8_t)(raw & 0xFFULL);
+    }
+    return (val != 0);
+}
+
 static bool read_player_visible(const KernelContext *ctx, uint64_t player_ptr) {
     uint64_t vis_obj = kmem_read_u64(ctx, player_ptr + OFF_PLAYER_VISIBILITY_OBJ);
     if (vis_obj < 0x100000ULL) return true;
