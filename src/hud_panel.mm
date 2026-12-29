@@ -1,5 +1,8 @@
 // src/hud_panel.mm — Draggable floating icon + compact 310pt toggleable iOS HUD panel
 #import <UIKit/UIKit.h>
+#import <Security/Security.h>
+#include <dlfcn.h>
+#include <objc/message.h>
 #include <pthread.h>
 #include "hud_panel.h"
 #include "offsets.h"
@@ -176,6 +179,16 @@ static FFVNHUDViewController *g_hud_vc = nil;
     [self addToggle:@"Anti-Ban Guard"      tag:400 on:snap.antiban_clamping       to:self.guardStack];
     [self addSlider:@"Write Interval (ms)" tag:401 min:16.0f max:150.0f val:(float)snap.write_interval_ms to:self.guardStack];
 
+    UIButton *resetGuestBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    resetGuestBtn.backgroundColor = [UIColor colorWithRed:0.75 green:0.18 blue:0.22 alpha:1.0];
+    [resetGuestBtn setTitle:@"Reset Guest Account" forState:UIControlStateNormal];
+    [resetGuestBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    resetGuestBtn.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+    resetGuestBtn.layer.cornerRadius = 8.0;
+    [resetGuestBtn.heightAnchor constraintEqualToConstant:30.0].active = YES;
+    [resetGuestBtn addTarget:self action:@selector(onResetGuestTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.guardStack addArrangedSubview:resetGuestBtn];
+
     [root addArrangedSubview:self.espStack];
     [root addArrangedSubview:self.aimStack];
     [root addArrangedSubview:self.guardStack];
@@ -305,6 +318,92 @@ static FFVNHUDViewController *g_hud_vc = nil;
     if (g_attach_cb) {
         g_attach_cb();
     }
+}
+
+static void clean_guest_prefs_at_dir(NSURL *containerURL) {
+    if (!containerURL) return;
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSURL *prefsDir = [containerURL URLByAppendingPathComponent:@"Library/Preferences"];
+    NSArray<NSURL *> *plists = [fm contentsOfDirectoryAtURL:prefsDir includingPropertiesForKeys:nil options:0 error:nil];
+    for (NSURL *plistURL in plists) {
+        if (![plistURL.pathExtension isEqualToString:@"plist"]) continue;
+        NSMutableDictionary *dict = [NSMutableDictionary dictionaryWithContentsOfURL:plistURL];
+        if (!dict) continue;
+        NSMutableArray *toRemove = [NSMutableArray array];
+        for (id key in dict.allKeys) {
+            if (![key isKindOfClass:[NSString class]]) continue;
+            NSString *kl = [(NSString *)key lowercaseString];
+            if ([kl containsString:@"guest"] || [kl containsString:@"msdk"] || [kl containsString:@"kguestaccount"]) {
+                [toRemove addObject:key];
+            }
+        }
+        if (toRemove.count > 0) {
+            [dict removeObjectsForKeys:toRemove];
+            [dict writeToURL:plistURL atomically:YES];
+        }
+    }
+    NSURL *docsDir = [containerURL URLByAppendingPathComponent:@"Documents"];
+    NSArray<NSURL *> *docs = [fm contentsOfDirectoryAtURL:docsDir includingPropertiesForKeys:nil options:0 error:nil];
+    for (NSURL *f in docs) {
+        NSString *nl = f.lastPathComponent.lowercaseString;
+        if ([nl containsString:@"guest"] || [nl containsString:@"msdk"]) {
+            [fm removeItemAtURL:f error:nil];
+        }
+    }
+}
+
+- (void)onResetGuestTapped {
+    int deletedKeychain = 0;
+    NSDictionary *query = @{
+        (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+        (__bridge id)kSecMatchLimit: (__bridge id)kSecMatchLimitAll,
+        (__bridge id)kSecReturnAttributes: @YES
+    };
+    CFTypeRef result = NULL;
+    if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &result) == errSecSuccess && result) {
+        NSArray *items = (__bridge_transfer NSArray *)result;
+        for (NSDictionary *item in items) {
+            NSString *svce = [item[(__bridge id)kSecAttrService] description] ?: @"";
+            NSString *acct = [item[(__bridge id)kSecAttrAccount] description] ?: @"";
+            NSString *agrp = [item[(__bridge id)kSecAttrAccessGroup] description] ?: @"";
+            NSString *combined = [[NSString stringWithFormat:@"%@|%@|%@", svce, acct, agrp] lowercaseString];
+            if ([combined containsString:@"garena"] || [combined containsString:@"ffvn"] ||
+                [combined containsString:@"guest"] || [combined containsString:@"msdk"]) {
+                NSMutableDictionary *delQ = [NSMutableDictionary dictionary];
+                delQ[(__bridge id)kSecClass] = (__bridge id)kSecClassGenericPassword;
+                if (item[(__bridge id)kSecAttrService]) delQ[(__bridge id)kSecAttrService] = item[(__bridge id)kSecAttrService];
+                if (item[(__bridge id)kSecAttrAccount]) delQ[(__bridge id)kSecAttrAccount] = item[(__bridge id)kSecAttrAccount];
+                if (item[(__bridge id)kSecAttrAccessGroup]) delQ[(__bridge id)kSecAttrAccessGroup] = item[(__bridge id)kSecAttrAccessGroup];
+                if (SecItemDelete((__bridge CFDictionaryRef)delQ) == errSecSuccess) {
+                    deletedKeychain++;
+                }
+            }
+        }
+    }
+
+    dlopen("/System/Library/Frameworks/MobileCoreServices.framework/MobileCoreServices", RTLD_NOW);
+    Class proxyCls = NSClassFromString(@"LSApplicationProxy");
+    SEL proxySel = sel_registerName("applicationProxyForIdentifier:");
+    if (proxyCls && [proxyCls respondsToSelector:proxySel]) {
+        id proxy = ((id (*)(id, SEL, id))objc_msgSend)(proxyCls, proxySel, @FFVN_BUNDLE_ID);
+        if (proxy) {
+            SEL dataSel = sel_registerName("dataContainerURL");
+            if ([proxy respondsToSelector:dataSel]) {
+                NSURL *dataURL = ((id (*)(id, SEL))objc_msgSend)(proxy, dataSel);
+                clean_guest_prefs_at_dir(dataURL);
+            }
+            SEL grpSel = sel_registerName("groupContainerURLs");
+            if ([proxy respondsToSelector:grpSel]) {
+                NSDictionary *grps = ((id (*)(id, SEL))objc_msgSend)(proxy, grpSel);
+                for (NSURL *gURL in grps.allValues) {
+                    clean_guest_prefs_at_dir(gURL);
+                }
+            }
+        }
+    }
+
+    self.statusLabel.text = [NSString stringWithFormat:@"Guest Reset (%d)", deletedKeychain];
+    self.statusLabel.textColor = [UIColor systemGreenColor];
 }
 
 @end

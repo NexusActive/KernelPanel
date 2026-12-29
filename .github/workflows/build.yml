@@ -40,14 +40,14 @@ jobs:
             -syslibroot /tmp/iPhoneOS16.5.sdk \
             src/kernel_mem.o src/math_w2s.o src/entity_loop.o src/aim_ctrl.o src/integrity_guard.o src/esp_overlay.o src/hud_panel.o src/main.o \
             -lSystem -lobjc -lc++ \
-            -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Metal -framework AVFoundation \
+            -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Metal -framework AVFoundation -framework Security \
             -o build/ffvn_kbridge
           ld64.lld -dylib -arch arm64 -platform_version ios 14.0 16.5 \
             -syslibroot /tmp/iPhoneOS16.5.sdk \
             -install_name @executable_path/FFVNInGame.dylib \
             src/kernel_mem.o src/math_w2s.o src/entity_loop.o src/aim_ctrl.o src/integrity_guard.o src/esp_overlay.o src/hud_panel.o src/dylib_entry.o \
             -lSystem -lobjc -lc++ \
-            -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Metal -framework AVFoundation \
+            -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Metal -framework AVFoundation -framework Security \
             -o build/FFVNInGame.dylib
           /tmp/ldid -S build/FFVNInGame.dylib
 
