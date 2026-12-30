@@ -154,7 +154,10 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
     uint32_t visibleCount = 0;
     if (self.entities) {
         for (uint32_t i = 0; i < self.entityCount; i++) {
-            if (!self.entities[i].is_dead) visibleCount++;
+            if (!self.entities[i].is_dead &&
+                (self.config.esp_max_dist <= 1.0f || self.entities[i].distance <= self.config.esp_max_dist)) {
+                visibleCount++;
+            }
         }
     }
     NSString *cntText = [NSString stringWithFormat:@"%u", visibleCount];
@@ -168,10 +171,12 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
         NSShadowAttributeName: cntShadow
     };
     CGSize cntSize = [cntText sizeWithAttributes:cntAttrs];
-    [cntText drawAtPoint:CGPointMake((w - cntSize.width) * 0.5, 24.0) withAttributes:cntAttrs];
+    if (self.config.esp_count) {
+        [cntText drawAtPoint:CGPointMake((w - cntSize.width) * 0.5, 24.0) withAttributes:cntAttrs];
+    }
 
-    // Draw FOV circle when aimbot is enabled
-    if (self.config.aim_enabled) {
+    // Draw FOV circle when aimbot & FOV Circle are enabled
+    if (self.config.aim_enabled && self.config.esp_fov_circle) {
         CGFloat fovRadius = (self.config.aim_fov_deg / 60.0f) * (h * 0.5f);
         CGContextSetStrokeColorWithColor(cg, [UIColor colorWithWhite:1.0 alpha:0.55].CGColor);
         CGContextSetLineWidth(cg, 1.1);
@@ -206,6 +211,7 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
     for (uint32_t i = 0; i < self.entityCount; i++) {
         const EntitySnapshot &e = self.entities[i];
         if (e.is_dead) continue;
+        if (self.config.esp_max_dist > 1.0f && e.distance > self.config.esp_max_dist) continue;
         if (!e.on_screen) {
             if (self.config.esp_alert360) {
                 CGFloat r = fmin(w, h) * 0.40;
@@ -363,6 +369,32 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
 
 static FFVNOverlayWindow *g_overlay_window = nil;
 static FFVNOverlayView *g_overlay_view = nil;
+static UITextField *g_secure_field = nil;
+static bool g_secure_active = false;
+
+static void apply_hide_screenshot(bool hide) {
+    if (!g_overlay_window || !g_overlay_view || hide == g_secure_active) return;
+    g_secure_active = hide;
+    if (!g_secure_field) {
+        g_secure_field = [[UITextField alloc] initWithFrame:g_overlay_window.bounds];
+        g_secure_field.secureTextEntry = YES;
+        g_secure_field.userInteractionEnabled = NO;
+        g_secure_field.backgroundColor = [UIColor clearColor];
+    }
+    UIView *rootView = g_overlay_window.rootViewController.view;
+    if (hide) {
+        g_secure_field.secureTextEntry = YES;
+        UIView *secCanvas = g_secure_field.subviews.firstObject ?: g_secure_field;
+        secCanvas.userInteractionEnabled = NO;
+        if (g_secure_field.superview != rootView) {
+            [rootView addSubview:g_secure_field];
+        }
+        [secCanvas addSubview:g_overlay_view];
+    } else {
+        [rootView addSubview:g_overlay_view];
+        [g_secure_field removeFromSuperview];
+    }
+}
 
 extern "C" void esp_overlay_init(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -427,6 +459,7 @@ extern "C" void esp_overlay_submit(const EntitySnapshot *entities, uint32_t coun
         memcpy(s_frame_buf, entities, copy_cnt * sizeof(EntitySnapshot));
     }
     dispatch_async(dispatch_get_main_queue(), ^{
+        apply_hide_screenshot(cfg.hide_screenshot);
         ffvn_apply_device_orientation(g_overlay_window, g_overlay_view);
         g_overlay_view.entities = s_frame_buf;
         g_overlay_view.entityCount = copy_cnt;

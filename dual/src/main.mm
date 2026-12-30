@@ -109,16 +109,22 @@ static AppConfig default_config(void) {
     cfg.esp_distance      = true;
     cfg.esp_names         = true;
     cfg.esp_skeleton      = true;
+    cfg.esp_count         = true;
+    cfg.esp_fov_circle    = true;
     cfg.esp_alert360      = true;
     cfg.esp_corner_box    = false;
     cfg.esp_crosshair     = false;
     cfg.esp_target_line   = true;
+    cfg.esp_max_dist      = 250.0f;
     cfg.aim_enabled       = false; // Safe read-only ESP by default; enable in Aim tab
     cfg.aim_rage          = false;
+    cfg.kill_game_aa      = false;
     cfg.aim_bone          = BONE_NECK;
+    cfg.aim_target_mode   = TARGET_CROSSHAIR;
     cfg.aim_fov_deg       = 15.0f;
     cfg.aim_smooth        = 1.4f;
     cfg.aim_max_dist      = 200.0f;
+    cfg.headshot_pct      = 100.0f;
     cfg.max_aim_step_deg  = 16.0f;
     cfg.recoil_delay      = 0.0f;
     cfg.skip_knocked      = true;
@@ -240,7 +246,7 @@ static void start_worker_if_needed(void) {
                         has_vp ? &vp : NULL, cam_pos, screen_w, screen_h,
                         (cfg.aim_enabled || cfg.esp_skeleton), snapshots, MAX_ENTITIES
                     );
-                    if (has_vp && cfg.aim_enabled) {
+                    if (has_vp && (cfg.aim_enabled || cfg.kill_game_aa)) {
                         cfg.locked_target_ptr = aim_ctrl_tick(&ctx, local_player_ptr, cam_pos, snapshots, count, &cfg, screen_w, screen_h, antiban_now_ms());
                     } else {
                         cfg.locked_target_ptr = 0;

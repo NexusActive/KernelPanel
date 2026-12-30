@@ -183,14 +183,18 @@ static FFVNHUDViewController *g_hud_vc = nil;
     [self addToggle:@"Health Bar"  tag:103 on:snap.esp_health   to:self.espStack];
     [self addToggle:@"Distance"    tag:104 on:snap.esp_distance to:self.espStack];
     [self addToggle:@"Nickname"    tag:105 on:snap.esp_names    to:self.espStack];
-    [self addToggle:@"Skeleton"    tag:106 on:snap.esp_skeleton   to:self.espStack];
-    [self addToggle:@"360° Alert"  tag:107 on:snap.esp_alert360   to:self.espStack];
-    [self addToggle:@"Corner Box"  tag:108 on:snap.esp_corner_box to:self.espStack];
-    [self addToggle:@"Crosshair"   tag:109 on:snap.esp_crosshair  to:self.espStack];
+    [self addToggle:@"Skeleton"    tag:106 on:snap.esp_skeleton    to:self.espStack];
+    [self addToggle:@"Player Count" tag:111 on:snap.esp_count      to:self.espStack];
+    [self addToggle:@"360° Alert"  tag:107 on:snap.esp_alert360    to:self.espStack];
+    [self addToggle:@"Corner Box"  tag:108 on:snap.esp_corner_box  to:self.espStack];
+    [self addToggle:@"Crosshair"   tag:109 on:snap.esp_crosshair   to:self.espStack];
     [self addToggle:@"Target Line" tag:110 on:snap.esp_target_line to:self.espStack];
+    [self addToggle:@"FOV Circle"  tag:112 on:snap.esp_fov_circle  to:self.espStack];
+    [self addSlider:@"ESP Distance" tag:304 min:30.0f max:450.0f val:snap.esp_max_dist to:self.espStack];
 
     [self addToggle:@"Aimbot"           tag:200 on:snap.aim_enabled  to:self.aimStack];
     [self addToggle:@"Rage Mode (Fast)" tag:204 on:snap.aim_rage     to:self.aimStack];
+    [self addToggle:@"Kill Game AA"     tag:205 on:snap.kill_game_aa to:self.aimStack];
     [self addToggle:@"Visibility Check" tag:203 on:snap.visible_only to:self.aimStack];
     [self addToggle:@"Skip Knock"       tag:201 on:snap.skip_knocked to:self.aimStack];
     [self addToggle:@"Skip Bot"         tag:202 on:snap.skip_bots    to:self.aimStack];
@@ -200,11 +204,18 @@ static FFVNHUDViewController *g_hud_vc = nil;
     [boneSeg addTarget:self action:@selector(onBoneChanged:) forControlEvents:UIControlEventValueChanged];
     [self.aimStack addArrangedSubview:boneSeg];
 
-    [self addSlider:@"FOV (°)"          tag:300 min:2.0f max:45.0f  val:snap.aim_fov_deg  to:self.aimStack];
-    [self addSlider:@"Smooth"           tag:301 min:1.0f max:10.0f  val:snap.aim_smooth   to:self.aimStack];
-    [self addSlider:@"Max Dist (m)"     tag:303 min:30.0f max:350.0f val:snap.aim_max_dist to:self.aimStack];
-    [self addSlider:@"Recoil Delay (s)" tag:302 min:0.0f max:1.0f   val:snap.recoil_delay to:self.aimStack];
+    UISegmentedControl *tgtSeg = [[UISegmentedControl alloc] initWithItems:@[@"Crosshair", @"Low HP", @"Closest"]];
+    tgtSeg.selectedSegmentIndex = (NSInteger)snap.aim_target_mode;
+    [tgtSeg addTarget:self action:@selector(onTargetModeChanged:) forControlEvents:UIControlEventValueChanged];
+    [self.aimStack addArrangedSubview:tgtSeg];
 
+    [self addSlider:@"FOV (°)"          tag:300 min:2.0f  max:45.0f  val:snap.aim_fov_deg  to:self.aimStack];
+    [self addSlider:@"Smooth"           tag:301 min:1.0f  max:10.0f  val:snap.aim_smooth   to:self.aimStack];
+    [self addSlider:@"Headshot %"       tag:305 min:0.0f  max:100.0f val:snap.headshot_pct to:self.aimStack];
+    [self addSlider:@"Max Dist (m)"     tag:303 min:30.0f max:350.0f val:snap.aim_max_dist to:self.aimStack];
+    [self addSlider:@"Recoil Delay (s)" tag:302 min:0.0f  max:1.0f   val:snap.recoil_delay to:self.aimStack];
+
+    [self addToggle:@"Hide Screenshot/Rec" tag:404 on:snap.hide_screenshot        to:self.guardStack];
     [self addToggle:@"Aim on Scope Only"   tag:403 on:snap.aim_ads_only           to:self.guardStack];
     [self addSlider:@"Write Interval (ms)" tag:401 min:16.0f max:150.0f val:(float)snap.write_interval_ms to:self.guardStack];
     [self addSlider:@"Max Aim Step (°)"    tag:402 min:5.0f  max:25.0f  val:snap.max_aim_step_deg       to:self.guardStack];
@@ -367,6 +378,12 @@ static FFVNHUDViewController *g_hud_vc = nil;
     pthread_mutex_unlock(&g_cfg_lock);
 }
 
+- (void)onTargetModeChanged:(UISegmentedControl *)seg {
+    pthread_mutex_lock(&g_cfg_lock);
+    g_cfg.aim_target_mode = (TargetMode)seg.selectedSegmentIndex;
+    pthread_mutex_unlock(&g_cfg_lock);
+}
+
 - (void)onTabChanged {
     NSInteger idx = self.tabs.selectedSegmentIndex;
     self.espStack.hidden = (idx != 0);
@@ -388,12 +405,16 @@ static FFVNHUDViewController *g_hud_vc = nil;
         case 108: g_cfg.esp_corner_box   = sw.on; break;
         case 109: g_cfg.esp_crosshair    = sw.on; break;
         case 110: g_cfg.esp_target_line  = sw.on; break;
+        case 111: g_cfg.esp_count        = sw.on; break;
+        case 112: g_cfg.esp_fov_circle   = sw.on; break;
         case 200: g_cfg.aim_enabled      = sw.on; break;
         case 201: g_cfg.skip_knocked     = sw.on; break;
         case 202: g_cfg.skip_bots        = sw.on; break;
         case 203: g_cfg.visible_only     = sw.on; break;
         case 204: g_cfg.aim_rage         = sw.on; break;
+        case 205: g_cfg.kill_game_aa     = sw.on; break;
         case 403: g_cfg.aim_ads_only     = sw.on; break;
+        case 404: g_cfg.hide_screenshot  = sw.on; break;
         default: break;
     }
     pthread_mutex_unlock(&g_cfg_lock);
@@ -405,6 +426,8 @@ static FFVNHUDViewController *g_hud_vc = nil;
     else if (sl.tag == 301) g_cfg.aim_smooth = sl.value;
     else if (sl.tag == 302) g_cfg.recoil_delay = sl.value;
     else if (sl.tag == 303) g_cfg.aim_max_dist = sl.value;
+    else if (sl.tag == 304) g_cfg.esp_max_dist = sl.value;
+    else if (sl.tag == 305) g_cfg.headshot_pct = sl.value;
     else if (sl.tag == 401) g_cfg.write_interval_ms = (uint32_t)sl.value;
     else if (sl.tag == 402) g_cfg.max_aim_step_deg = sl.value;
     pthread_mutex_unlock(&g_cfg_lock);
@@ -416,6 +439,8 @@ static FFVNHUDViewController *g_hud_vc = nil;
         else if (sl.tag == 301) prefix = @"Smooth";
         else if (sl.tag == 302) prefix = @"Recoil Delay (s)";
         else if (sl.tag == 303) prefix = @"Max Dist (m)";
+        else if (sl.tag == 304) prefix = @"ESP Distance";
+        else if (sl.tag == 305) prefix = @"Headshot %";
         else if (sl.tag == 402) prefix = @"Max Aim Step (°)";
         lbl.text = [NSString stringWithFormat:@"%@: %.2f", prefix, sl.value];
     }

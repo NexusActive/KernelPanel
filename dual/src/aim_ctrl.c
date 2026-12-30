@@ -42,8 +42,15 @@ static const EntitySnapshot *select_best_target(
         float dy = bone_pt.y - cy;
         float px_dist = sqrtf(dx * dx + dy * dy);
 
-        if (px_dist <= max_px_dist && px_dist < best_score) {
-            best_score = px_dist;
+        float score = px_dist;
+        if (cfg->aim_target_mode == TARGET_LOW_HP) {
+            score = (float)e->hp + px_dist * 0.01f;
+        } else if (cfg->aim_target_mode == TARGET_CLOSEST) {
+            score = e->distance + px_dist * 0.01f;
+        }
+
+        if (px_dist <= max_px_dist && score < best_score) {
+            best_score = score;
             best = e;
         }
     }
@@ -65,6 +72,14 @@ uint64_t aim_ctrl_tick(
     static float    s_last_fire_t = -1.0f;
     static uint64_t s_last_fire_ms = 0;
     static uint64_t s_last_local_ptr = 0;
+
+    static uint64_t s_last_aa_killed_ptr = 0;
+    if (local_player_ptr >= 0x100000ULL && cfg && cfg->kill_game_aa && s_last_aa_killed_ptr != local_player_ptr) {
+        int32_t aa_off = 2; // COW.EAimAssist::AllOff
+        if (kmem_write(ctx, local_player_ptr + OFF_PLAYER_AIM_ASSIST, &aa_off, sizeof(aa_off))) {
+            s_last_aa_killed_ptr = local_player_ptr;
+        }
+    }
 
     if (!ctx || !ctx->attached || !cfg || !cfg->aim_enabled) {
         s_engage_ms = 0;
@@ -123,8 +138,16 @@ uint64_t aim_ctrl_tick(
     if (!antiban_allow_write(now_ms, cfg->aim_rage ? 8 : cfg->write_interval_ms)) return target->player_ptr;
 
     Vec3 aim_pos = target->head_pos;
-    if (cfg->aim_bone == BONE_NECK)       aim_pos = target->neck_pos;
-    else if (cfg->aim_bone == BONE_TORSO) aim_pos = target->torso_pos;
+    if (cfg->aim_bone == BONE_NECK) {
+        aim_pos = target->neck_pos;
+    } else if (cfg->aim_bone == BONE_TORSO) {
+        aim_pos = target->torso_pos;
+    } else if (cfg->headshot_pct < 99.5f) {
+        uint32_t roll = (uint32_t)((target->player_ptr ^ (now_ms / 700ULL)) * 2654435761U) % 100U;
+        if ((float)roll >= cfg->headshot_pct) {
+            aim_pos = target->torso_pos;
+        }
+    }
 
     Quat desired = math_look_rotation(local_cam_pos, aim_pos);
 

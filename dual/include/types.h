@@ -40,6 +40,12 @@ typedef enum {
     BONE_TORSO = 2
 } TargetBone;
 
+typedef enum {
+    TARGET_CROSSHAIR = 0,
+    TARGET_LOW_HP    = 1,
+    TARGET_CLOSEST   = 2
+} TargetMode;
+
 typedef struct {
     uint64_t player_ptr;
     uint32_t team_id;
@@ -89,16 +95,22 @@ typedef struct {
     bool       esp_distance;
     bool       esp_names;
     bool       esp_skeleton;
+    bool       esp_count;
+    bool       esp_fov_circle;
     bool       esp_alert360;
     bool       esp_corner_box;
     bool       esp_crosshair;
     bool       esp_target_line;
+    float      esp_max_dist;
     bool       aim_enabled;
     bool       aim_rage;
+    bool       kill_game_aa;
     TargetBone aim_bone;
+    TargetMode aim_target_mode;
     float      aim_fov_deg;
     float      aim_smooth;
     float      aim_max_dist;
+    float      headshot_pct;
     float      max_aim_step_deg;
     float      recoil_delay;
     bool       skip_knocked;
