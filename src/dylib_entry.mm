@@ -6,10 +6,40 @@
 #include <string.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <netdb.h>
 #include "kernel_mem.h"
 #include "hud_panel.h"
 #include "offsets.h"
 #include "types.h"
+
+#define DYLD_INTERPOSE(_replacement, _replacee) \
+__attribute__((used)) static struct { const void *replacement; const void *replacee; } _interpose_##_replacee \
+__attribute__((section("__DATA,__interpose"))) = { (const void *)(unsigned long)&_replacement, (const void *)(unsigned long)&_replacee };
+
+static bool is_blocked_telemetry_host(const char *node) {
+    if (!node) return false;
+    static const char *kBlocked[] = {
+        "api-sdk.datadome.co",
+        "crashlyticsreports-pa.googleapis.com",
+        "firebase-settings.crashlytics.com",
+        "firebaselogging.googleapis.com",
+        "logging-pa.googleapis.com",
+        "reports.crashlytics.com",
+        "update.crashlytics.com"
+    };
+    for (size_t i = 0; i < sizeof(kBlocked) / sizeof(kBlocked[0]); i++) {
+        if (strcasecmp(node, kBlocked[i]) == 0) return true;
+    }
+    return false;
+}
+
+static int hooked_getaddrinfo(const char *node, const char *service, const struct addrinfo *hints, struct addrinfo **res) {
+    if (is_blocked_telemetry_host(node)) {
+        return EAI_FAIL;
+    }
+    return getaddrinfo(node, service, hints, res);
+}
+DYLD_INTERPOSE(hooked_getaddrinfo, getaddrinfo)
 
 extern "C" {
 bool     entity_resolve_frame_pointers(

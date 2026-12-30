@@ -213,6 +213,26 @@ static FFVNHUDViewController *g_hud_vc = nil;
     [cleanLogsBtn addTarget:self action:@selector(onCleanLogsTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.guardStack addArrangedSubview:cleanLogsBtn];
 
+    UIButton *lockScanBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    lockScanBtn.backgroundColor = [UIColor colorWithRed:0.22 green:0.52 blue:0.34 alpha:1.0];
+    [lockScanBtn setTitle:@"Lock Scan Caches (Root)" forState:UIControlStateNormal];
+    [lockScanBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    lockScanBtn.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+    lockScanBtn.layer.cornerRadius = 8.0;
+    [lockScanBtn.heightAnchor constraintEqualToConstant:30.0].active = YES;
+    [lockScanBtn addTarget:self action:@selector(onLockScanCachesTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.guardStack addArrangedSubview:lockScanBtn];
+
+    UIButton *copyDnsBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    copyDnsBtn.backgroundColor = [UIColor colorWithRed:0.34 green:0.34 blue:0.58 alpha:1.0];
+    [copyDnsBtn setTitle:@"Copy Scan Blocklist (NextDNS)" forState:UIControlStateNormal];
+    [copyDnsBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    copyDnsBtn.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+    copyDnsBtn.layer.cornerRadius = 8.0;
+    [copyDnsBtn.heightAnchor constraintEqualToConstant:30.0].active = YES;
+    [copyDnsBtn addTarget:self action:@selector(onCopyBlocklistTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.guardStack addArrangedSubview:copyDnsBtn];
+
     UIButton *resetGuestBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     resetGuestBtn.backgroundColor = [UIColor colorWithRed:0.75 green:0.18 blue:0.22 alpha:1.0];
     [resetGuestBtn setTitle:@"Reset Guest Account" forState:UIControlStateNormal];
@@ -599,6 +619,59 @@ extern "C" void ffvn_auto_clean_logs(void) {
 - (void)onCleanLogsTapped {
     int removed = clean_report_logs_internal();
     self.statusLabel.text = [NSString stringWithFormat:@"Logs Cleaned (%d)", removed];
+    self.statusLabel.textColor = [UIColor systemGreenColor];
+}
+
+- (void)onLockScanCachesTapped {
+    int locked = 0;
+    dlopen("/System/Library/Frameworks/MobileCoreServices.framework/MobileCoreServices", RTLD_NOW);
+    Class proxyCls = NSClassFromString(@"LSApplicationProxy");
+    SEL proxySel = sel_registerName("applicationProxyForIdentifier:");
+    if (proxyCls && [proxyCls respondsToSelector:proxySel]) {
+        id proxy = ((id (*)(id, SEL, id))objc_msgSend)(proxyCls, proxySel, @FFVN_BUNDLE_ID);
+        SEL dataSel = sel_registerName("dataContainerURL");
+        if (proxy && [proxy respondsToSelector:dataSel]) {
+            NSURL *dataURL = ((id (*)(id, SEL))objc_msgSend)(proxy, dataSel);
+            if (dataURL) {
+                char exePath[1024] = {0};
+                uint32_t exeSize = sizeof(exePath);
+                if (_NSGetExecutablePath(exePath, &exeSize) == 0) {
+                    posix_spawnattr_t attr;
+                    if (posix_spawnattr_init(&attr) == 0) {
+                        posix_spawnattr_set_persona_np(&attr, 99, POSIX_SPAWN_PERSONA_FLAGS_OVERRIDE);
+                        posix_spawnattr_set_persona_uid_np(&attr, 0);
+                        posix_spawnattr_set_persona_gid_np(&attr, 0);
+                        pid_t child = 0;
+                        const char *dirStr = [dataURL.path UTF8String];
+                        char *argv_root[] = { (char *)exePath, (char *)"--lock-telemetry-root", (char *)dirStr, NULL };
+                        extern char **environ;
+                        if (posix_spawn(&child, exePath, NULL, &attr, argv_root, environ) == 0 && child > 0) {
+                            int st = 0;
+                            if (waitpid(child, &st, 0) > 0 && WIFEXITED(st)) {
+                                locked = WEXITSTATUS(st);
+                            }
+                        }
+                        posix_spawnattr_destroy(&attr);
+                    }
+                }
+            }
+        }
+    }
+    self.statusLabel.text = [NSString stringWithFormat:@"Scan Caches Locked (%d)", locked];
+    self.statusLabel.textColor = (locked > 0) ? [UIColor systemGreenColor] : [UIColor systemOrangeColor];
+}
+
+- (void)onCopyBlocklistTapped {
+    NSString *domains =
+        @"api-sdk.datadome.co\n"
+        @"crashlyticsreports-pa.googleapis.com\n"
+        @"firebase-settings.crashlytics.com\n"
+        @"firebaselogging.googleapis.com\n"
+        @"logging-pa.googleapis.com\n"
+        @"reports.crashlytics.com\n"
+        @"update.crashlytics.com\n";
+    [UIPasteboard generalPasteboard].string = domains;
+    self.statusLabel.text = @"7 Scan Domains Copied";
     self.statusLabel.textColor = [UIColor systemGreenColor];
 }
 

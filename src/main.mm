@@ -7,6 +7,7 @@
 #include <pthread.h>
 #include <string.h>
 #include <signal.h>
+#include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <sqlite3.h>
 #include "kernel_mem.h"
@@ -334,9 +335,43 @@ static int reset_guest_keychain_as_root(void) {
     return (deleted > 250) ? 250 : deleted;
 }
 
+static int lock_telemetry_caches_as_root(const char *data_dir) {
+    if (!data_dir || data_dir[0] == '\0') return 0;
+    @autoreleasepool {
+        NSString *base = [NSString stringWithUTF8String:data_dir];
+        NSFileManager *fm = [NSFileManager defaultManager];
+        NSArray<NSString *> *relDirs = @[
+            @"Library/Caches/com.crashlytics.data",
+            @"Library/Caches/CrashReporter",
+            @"Library/Caches/com.google.firebase.crashlytics",
+            @"Library/Caches/Bugly",
+            @"Library/Caches/AnoSDK",
+            @"Library/Caches/tss_tmp",
+            @"Library/Caches/MTP",
+            @"Documents/AnoTmp",
+            @"Documents/tss_tmp",
+            @"Library/Application Support/CrashReporter"
+        ];
+        int locked = 0;
+        for (NSString *rel in relDirs) {
+            NSString *full = [base stringByAppendingPathComponent:rel];
+            [fm removeItemAtPath:full error:nil];
+            [fm createDirectoryAtPath:full withIntermediateDirectories:YES attributes:nil error:nil];
+            const char *cpath = [full fileSystemRepresentation];
+            if (chown(cpath, 0, 0) == 0 && chmod(cpath, 0555) == 0) {
+                locked++;
+            }
+        }
+        return locked;
+    }
+}
+
 int main(int argc, char *argv[]) {
     if (argc >= 2 && strcmp(argv[1], "--reset-guest-root") == 0) {
         return reset_guest_keychain_as_root();
+    }
+    if (argc >= 3 && strcmp(argv[1], "--lock-telemetry-root") == 0) {
+        return lock_telemetry_caches_as_root(argv[2]);
     }
     @autoreleasepool {
         return UIApplicationMain(argc, argv, nil, NSStringFromClass([FFVNAppDelegate class]));
