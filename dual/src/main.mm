@@ -292,6 +292,68 @@ static void start_worker_if_needed(void) {
     });
 }
 
+@interface FFVNMainDashboardVC : UIViewController
+@property (nonatomic, strong) UILabel *infoLabel;
+@end
+
+@implementation FFVNMainDashboardVC
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [UIColor colorWithRed:0.06 green:0.09 blue:0.16 alpha:1.0];
+
+    UILabel *title = [[UILabel alloc] init];
+    title.text = @"DisplayMetrics Dual";
+    title.textColor = [UIColor whiteColor];
+    title.font = [UIFont systemFontOfSize:22.0 weight:UIFontWeightBold];
+    title.textAlignment = NSTextAlignmentCenter;
+
+    UILabel *ver = [[UILabel alloc] init];
+    ver.text = [NSString stringWithFormat:@"iOS %@ • FFVN v1.135.1", [UIDevice currentDevice].systemVersion];
+    ver.textColor = [UIColor colorWithRed:0.22 green:0.74 blue:0.97 alpha:1.0];
+    ver.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightMedium];
+    ver.textAlignment = NSTextAlignmentCenter;
+
+    self.infoLabel = [[UILabel alloc] init];
+    self.infoLabel.text = @"Overlay initialized. If running via TrollStore, tap the floating DM button in FreeFireVN.\n\nOn jailed iOS 27.x without task_for_pid, inject FFVNInGame.dylib into ffvn.ipa.";
+    self.infoLabel.textColor = [UIColor colorWithWhite:0.85 alpha:1.0];
+    self.infoLabel.font = [UIFont systemFontOfSize:13.0];
+    self.infoLabel.numberOfLines = 0;
+    self.infoLabel.textAlignment = NSTextAlignmentCenter;
+
+    UIButton *attachBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    attachBtn.backgroundColor = [UIColor colorWithRed:0.14 green:0.55 blue:0.92 alpha:1.0];
+    [attachBtn setTitle:@"Attach to FreeFireVN" forState:UIControlStateNormal];
+    [attachBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    attachBtn.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
+    attachBtn.layer.cornerRadius = 10.0;
+    [attachBtn.heightAnchor constraintEqualToConstant:42.0].active = YES;
+    [attachBtn addTarget:self action:@selector(onAttachTap) forControlEvents:UIControlEventTouchUpInside];
+
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[title, ver, self.infoLabel, attachBtn]];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 14.0;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:stack];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+        [stack.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:28.0],
+        [stack.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-28.0]
+    ]];
+}
+
+- (void)onAttachTap {
+    on_attach_toggle();
+    pthread_mutex_lock(&g_ctx_lock);
+    bool att = g_ctx.attached;
+    pid_t pid = g_ctx.pid;
+    pthread_mutex_unlock(&g_ctx_lock);
+    self.infoLabel.text = att
+        ? [NSString stringWithFormat:@"Attached to FreeFireVN (PID %d)", pid]
+        : @"Attach failed (FreeFireVN not running or task_for_pid restricted on this iOS).";
+}
+@end
+
 @interface FFVNAppDelegate : UIResponder <UIApplicationDelegate>
 @property (nonatomic, strong) UIWindow *window;
 @end
@@ -301,6 +363,10 @@ static void start_worker_if_needed(void) {
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     (void)application;
     (void)launchOptions;
+
+    self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    self.window.rootViewController = [[FFVNMainDashboardVC alloc] init];
+    [self.window makeKeyAndVisible];
 
     esp_overlay_init();
     hud_panel_init(default_config(), on_attach_toggle);
