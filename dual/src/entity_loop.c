@@ -4,6 +4,7 @@
 #include "types.h"
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 
 extern bool      math_world_to_screen(const Matrix4x4 *vp, Vec3 world_pos, float screen_w, float screen_h, Vec2 *out_screen);
 extern float     math_vec3_dist(Vec3 a, Vec3 b);
@@ -690,6 +691,16 @@ uint32_t entity_collect_frame(
             }
         }
         snap.on_screen = (ok_root && ok_head);
+        if (!snap.on_screen && vp) {
+            float cx = vp->m[0] * snap.head_pos.x + vp->m[4] * snap.head_pos.y + vp->m[8]  * snap.head_pos.z + vp->m[12];
+            float cy = vp->m[1] * snap.head_pos.x + vp->m[5] * snap.head_pos.y + vp->m[9]  * snap.head_pos.z + vp->m[13];
+            float cw = vp->m[3] * snap.head_pos.x + vp->m[7] * snap.head_pos.y + vp->m[11] * snap.head_pos.z + vp->m[15];
+            if (cw < 0.0f) {
+                cx = -cx;
+                cy = -cy;
+            }
+            snap.offscreen_angle = atan2f(-cy, cx);
+        }
 
         out_list[count++] = snap;
     }

@@ -179,6 +179,18 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
         CGContextStrokePath(cg);
     }
 
+    // Center Crosshair (MINDO-style)
+    if (self.config.esp_crosshair) {
+        CGFloat cx = w * 0.5, cy = h * 0.5;
+        CGContextSetStrokeColorWithColor(cg, [UIColor colorWithRed:0.20 green:0.95 blue:0.95 alpha:0.90].CGColor);
+        CGContextSetLineWidth(cg, 1.3);
+        CGContextMoveToPoint(cg, cx - 7.0, cy); CGContextAddLineToPoint(cg, cx - 2.5, cy);
+        CGContextMoveToPoint(cg, cx + 2.5, cy); CGContextAddLineToPoint(cg, cx + 7.0, cy);
+        CGContextMoveToPoint(cg, cx, cy - 7.0); CGContextAddLineToPoint(cg, cx, cy - 2.5);
+        CGContextMoveToPoint(cg, cx, cy + 2.5); CGContextAddLineToPoint(cg, cx, cy + 7.0);
+        CGContextStrokePath(cg);
+    }
+
     if (!self.entities || self.entityCount == 0) return;
 
     NSDictionary *nameAttrs = @{
@@ -193,7 +205,25 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
 
     for (uint32_t i = 0; i < self.entityCount; i++) {
         const EntitySnapshot &e = self.entities[i];
-        if (!e.on_screen || e.is_dead) continue;
+        if (e.is_dead) continue;
+        if (!e.on_screen) {
+            if (self.config.esp_alert360) {
+                CGFloat r = fmin(w, h) * 0.40;
+                CGFloat ang = e.offscreen_angle;
+                CGFloat ax = w * 0.5 + cosf(ang) * r;
+                CGFloat ay = h * 0.5 + sinf(ang) * r;
+                CGFloat sz = 7.0;
+                UIColor *aCol = e.is_bot ? [UIColor colorWithRed:1.0 green:0.25 blue:0.25 alpha:0.85]
+                                         : [UIColor colorWithRed:1.0 green:0.85 blue:0.15 alpha:0.90];
+                CGContextSetFillColorWithColor(cg, aCol.CGColor);
+                CGContextMoveToPoint(cg, ax + cosf(ang) * sz, ay + sinf(ang) * sz);
+                CGContextAddLineToPoint(cg, ax + cosf(ang + 2.4f) * sz * 0.75, ay + sinf(ang + 2.4f) * sz * 0.75);
+                CGContextAddLineToPoint(cg, ax + cosf(ang - 2.4f) * sz * 0.75, ay + sinf(ang - 2.4f) * sz * 0.75);
+                CGContextClosePath(cg);
+                CGContextFillPath(cg);
+            }
+            continue;
+        }
 
         CGFloat boxH = fabs(e.screen_root.y - e.screen_head.y) * 1.15;
         if (boxH < 8.0) boxH = 8.0;
@@ -209,7 +239,32 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
         if (self.config.esp_boxes) {
             CGContextSetStrokeColorWithColor(cg, boxColor.CGColor);
             CGContextSetLineWidth(cg, 1.1);
-            CGContextStrokeRect(cg, CGRectMake(boxX, boxY, boxW, boxH));
+            if (self.config.esp_corner_box) {
+                CGFloat cl = fmin(boxW, boxH) * 0.25;
+                // Top-left
+                CGContextMoveToPoint(cg, boxX, boxY + cl); CGContextAddLineToPoint(cg, boxX, boxY); CGContextAddLineToPoint(cg, boxX + cl, boxY);
+                // Top-right
+                CGContextMoveToPoint(cg, boxX + boxW - cl, boxY); CGContextAddLineToPoint(cg, boxX + boxW, boxY); CGContextAddLineToPoint(cg, boxX + boxW, boxY + cl);
+                // Bottom-left
+                CGContextMoveToPoint(cg, boxX, boxY + boxH - cl); CGContextAddLineToPoint(cg, boxX, boxY + boxH); CGContextAddLineToPoint(cg, boxX + cl, boxY + boxH);
+                // Bottom-right
+                CGContextMoveToPoint(cg, boxX + boxW - cl, boxY + boxH); CGContextAddLineToPoint(cg, boxX + boxW, boxY + boxH); CGContextAddLineToPoint(cg, boxX + boxW, boxY + boxH - cl);
+                CGContextStrokePath(cg);
+            } else {
+                CGContextStrokeRect(cg, CGRectMake(boxX, boxY, boxW, boxH));
+            }
+        }
+
+        // AimTargetLine from screen center to locked target bone
+        if (self.config.esp_target_line && self.config.aim_enabled && self.config.locked_target_ptr == e.player_ptr) {
+            CGPoint aimPt = CGPointMake(e.screen_head.x, e.screen_head.y);
+            if (self.config.aim_bone == BONE_NECK && e.has_skeleton)       aimPt = CGPointMake(e.screen_neck.x, e.screen_neck.y);
+            else if (self.config.aim_bone == BONE_TORSO && e.has_skeleton) aimPt = CGPointMake(e.screen_torso.x, e.screen_torso.y);
+            CGContextSetStrokeColorWithColor(cg, [UIColor systemYellowColor].CGColor);
+            CGContextSetLineWidth(cg, 1.4);
+            CGContextMoveToPoint(cg, w * 0.5, h * 0.5);
+            CGContextAddLineToPoint(cg, aimPt.x, aimPt.y);
+            CGContextStrokePath(cg);
         }
 
         if (self.config.esp_skeleton && e.has_skeleton) {

@@ -74,6 +74,7 @@ typedef struct {
     Vec2     screen_r_foot;
     bool     has_skeleton;
     bool     on_screen;
+    float    offscreen_angle;
     float    distance;
     char     nickname[64];
 } EntitySnapshot;
@@ -88,10 +89,16 @@ typedef struct {
     bool       esp_distance;
     bool       esp_names;
     bool       esp_skeleton;
+    bool       esp_alert360;
+    bool       esp_corner_box;
+    bool       esp_crosshair;
+    bool       esp_target_line;
     bool       aim_enabled;
+    bool       aim_rage;
     TargetBone aim_bone;
     float      aim_fov_deg;
     float      aim_smooth;
+    float      aim_max_dist;
     float      max_aim_step_deg;
     float      recoil_delay;
     bool       skip_knocked;
@@ -99,7 +106,9 @@ typedef struct {
     bool       visible_only;
     bool       antiban_clamping;
     bool       aim_ads_only;
+    bool       hide_screenshot;
     uint32_t   write_interval_ms;
+    uint64_t   locked_target_ptr;
 } AppConfig;
 
 #endif // FFVN_TYPES_H

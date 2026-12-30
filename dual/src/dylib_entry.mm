@@ -64,7 +64,7 @@ uint32_t entity_collect_frame(
     EntitySnapshot *out_list,
     uint32_t max_out);
 
-void     aim_ctrl_tick(
+uint64_t aim_ctrl_tick(
     const KernelContext *ctx,
     uint64_t local_player_ptr,
     Vec3 local_cam_pos,
@@ -95,10 +95,16 @@ static AppConfig default_config(void) {
     cfg.esp_distance      = true;
     cfg.esp_names         = true;
     cfg.esp_skeleton      = true;
+    cfg.esp_alert360      = true;
+    cfg.esp_corner_box    = false;
+    cfg.esp_crosshair     = false;
+    cfg.esp_target_line   = true;
     cfg.aim_enabled       = false;
+    cfg.aim_rage          = false;
     cfg.aim_bone          = BONE_NECK;
     cfg.aim_fov_deg       = 15.0f;
     cfg.aim_smooth        = 1.4f;
+    cfg.aim_max_dist      = 200.0f;
     cfg.max_aim_step_deg  = 16.0f;
     cfg.recoil_delay      = 0.0f;
     cfg.skip_knocked      = true;
@@ -106,7 +112,9 @@ static AppConfig default_config(void) {
     cfg.visible_only      = true;
     cfg.antiban_clamping  = true;
     cfg.aim_ads_only      = false;
+    cfg.hide_screenshot   = false;
     cfg.write_interval_ms = 16;
+    cfg.locked_target_ptr = 0;
     return cfg;
 }
 
@@ -175,8 +183,8 @@ static void start_ingame_hud(void) {
                         &g_self_ctx, player_ptrs, ptr_count, local_player_ptr,
                         &vp, cam_pos, screen_w, screen_h, (cfg.aim_enabled || cfg.esp_skeleton), snapshots, MAX_ENTITIES
                     );
+                    cfg.locked_target_ptr = aim_ctrl_tick(&g_self_ctx, local_player_ptr, cam_pos, snapshots, count, &cfg, screen_w, screen_h, antiban_now_ms());
                     esp_overlay_submit(snapshots, count, cfg);
-                    aim_ctrl_tick(&g_self_ctx, local_player_ptr, cam_pos, snapshots, count, &cfg, screen_w, screen_h, antiban_now_ms());
                     submitted = true;
                 }
             }
