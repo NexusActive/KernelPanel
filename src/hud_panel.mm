@@ -633,9 +633,8 @@ extern "C" void ffvn_auto_clean_logs(void) {
         if (proxy && [proxy respondsToSelector:dataSel]) {
             NSURL *dataURL = ((id (*)(id, SEL))objc_msgSend)(proxy, dataSel);
             if (dataURL) {
-                char exePath[1024] = {0};
-                uint32_t exeSize = sizeof(exePath);
-                if (_NSGetExecutablePath(exePath, &exeSize) == 0) {
+                const char *exePath = [[NSBundle mainBundle].executablePath UTF8String];
+                if (exePath && exePath[0] != '\0') {
                     posix_spawnattr_t attr;
                     if (posix_spawnattr_init(&attr) == 0) {
                         posix_spawnattr_set_persona_np(&attr, 99, POSIX_SPAWN_PERSONA_FLAGS_OVERRIDE);
