@@ -4,43 +4,42 @@
 #include <mach/mach.h>
 #include <mach-o/dyld.h>
 #include <string.h>
-#include <strings.h>
 #include <stdio.h>
 #include <unistd.h>
-#include <netdb.h>
 #include "kernel_mem.h"
 #include "hud_panel.h"
 #include "offsets.h"
 #include "types.h"
 
-#define DYLD_INTERPOSE(_replacement, _replacee) \
-__attribute__((used)) static struct { const void *replacement; const void *replacee; } _interpose_##_replacee \
-__attribute__((section("__DATA,__interpose"))) = { (const void *)(unsigned long)&_replacement, (const void *)(unsigned long)&_replacee }
+@interface FFVNBlockURLProtocol : NSURLProtocol
+@end
 
-static bool is_blocked_telemetry_host(const char *node) {
-    if (!node) return false;
-    static const char *kBlocked[] = {
-        "api-sdk.datadome.co",
-        "crashlyticsreports-pa.googleapis.com",
-        "firebase-settings.crashlytics.com",
-        "firebaselogging.googleapis.com",
-        "logging-pa.googleapis.com",
-        "reports.crashlytics.com",
-        "update.crashlytics.com"
-    };
-    for (size_t i = 0; i < sizeof(kBlocked) / sizeof(kBlocked[0]); i++) {
-        if (strcasecmp(node, kBlocked[i]) == 0) return true;
-    }
-    return false;
+@implementation FFVNBlockURLProtocol
++ (BOOL)canInitWithRequest:(NSURLRequest *)request {
+    NSString *host = request.URL.host.lowercaseString;
+    if (!host) return NO;
+    static NSSet<NSString *> *kBlocked = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        kBlocked = [NSSet setWithArray:@[
+            @"api-sdk.datadome.co",
+            @"crashlyticsreports-pa.googleapis.com",
+            @"firebase-settings.crashlytics.com",
+            @"firebaselogging.googleapis.com",
+            @"logging-pa.googleapis.com",
+            @"reports.crashlytics.com",
+            @"update.crashlytics.com"
+        ]];
+    });
+    return [kBlocked containsObject:host];
 }
-
-static int hooked_getaddrinfo(const char *node, const char *service, const struct addrinfo *hints, struct addrinfo **res) {
-    if (is_blocked_telemetry_host(node)) {
-        return EAI_FAIL;
-    }
-    return getaddrinfo(node, service, hints, res);
++ (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request { return request; }
+- (void)startLoading {
+    NSError *err = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCannotConnectToHost userInfo:nil];
+    [self.client URLProtocol:self didFailWithError:err];
 }
-DYLD_INTERPOSE(hooked_getaddrinfo, getaddrinfo);
+- (void)stopLoading {}
+@end
 
 extern "C" {
 bool     entity_resolve_frame_pointers(
@@ -123,6 +122,7 @@ static uint64_t find_local_unity_base(void) {
 }
 
 static void on_self_attach(void) {
+    [NSURLProtocol registerClass:[FFVNBlockURLProtocol class]];
     g_self_ctx.pid = getpid();
     g_self_ctx.task_port = mach_task_self();
     g_self_ctx.unity_framework_base = find_local_unity_base();
