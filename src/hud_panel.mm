@@ -183,6 +183,7 @@ static FFVNHUDViewController *g_hud_vc = nil;
     [self addToggle:@"Health Bar"  tag:103 on:snap.esp_health   to:self.espStack];
     [self addToggle:@"Distance"    tag:104 on:snap.esp_distance to:self.espStack];
     [self addToggle:@"Nickname"    tag:105 on:snap.esp_names    to:self.espStack];
+    [self addToggle:@"Skeleton"    tag:106 on:snap.esp_skeleton to:self.espStack];
 
     [self addToggle:@"Aimbot"           tag:200 on:snap.aim_enabled  to:self.aimStack];
     [self addToggle:@"Visibility Check" tag:203 on:snap.visible_only to:self.aimStack];
@@ -346,6 +347,7 @@ static FFVNHUDViewController *g_hud_vc = nil;
         case 103: g_cfg.esp_health       = sw.on; break;
         case 104: g_cfg.esp_distance     = sw.on; break;
         case 105: g_cfg.esp_names        = sw.on; break;
+        case 106: g_cfg.esp_skeleton     = sw.on; break;
         case 200: g_cfg.aim_enabled      = sw.on; break;
         case 201: g_cfg.skip_knocked     = sw.on; break;
         case 202: g_cfg.skip_bots        = sw.on; break;

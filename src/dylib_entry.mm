@@ -64,6 +64,7 @@ static AppConfig default_config(void) {
     cfg.esp_health        = true;
     cfg.esp_distance      = true;
     cfg.esp_names         = true;
+    cfg.esp_skeleton      = true;
     cfg.aim_enabled       = false;
     cfg.aim_bone          = BONE_NECK;
     cfg.aim_fov_deg       = 12.0f;
@@ -141,7 +142,7 @@ static void start_ingame_hud(void) {
                     entity_read_native_camera_vp(&g_self_ctx, native_cam, &vp)) {
                     uint32_t count = entity_collect_frame(
                         &g_self_ctx, player_ptrs, ptr_count, local_player_ptr,
-                        &vp, cam_pos, screen_w, screen_h, cfg.aim_enabled, snapshots, MAX_ENTITIES
+                        &vp, cam_pos, screen_w, screen_h, (cfg.aim_enabled || cfg.esp_skeleton), snapshots, MAX_ENTITIES
                     );
                     esp_overlay_submit(snapshots, count, cfg);
                     aim_ctrl_tick(&g_self_ctx, local_player_ptr, cam_pos, snapshots, count, &cfg, screen_w, screen_h, antiban_now_ms());

@@ -59,6 +59,12 @@ typedef struct {
     Vec3     hip_pos;
     Vec2     screen_root;
     Vec2     screen_head;
+    Vec2     screen_neck;
+    Vec2     screen_torso;
+    Vec2     screen_hips;
+    Vec2     screen_shoulder;
+    Vec2     screen_rleg;
+    bool     has_skeleton;
     bool     on_screen;
     float    distance;
     char     nickname[64];
@@ -73,6 +79,7 @@ typedef struct {
     bool       esp_health;
     bool       esp_distance;
     bool       esp_names;
+    bool       esp_skeleton;
     bool       aim_enabled;
     TargetBone aim_bone;
     float      aim_fov_deg;

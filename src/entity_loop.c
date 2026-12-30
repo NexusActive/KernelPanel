@@ -460,6 +460,23 @@ uint32_t entity_collect_frame(
         if (vp) {
             ok_root = math_world_to_screen(vp, snap.root_pos, screen_w, screen_h, &snap.screen_root);
             ok_head = math_world_to_screen(vp, snap.head_pos, screen_w, screen_h, &snap.screen_head);
+            if (ok_root && ok_head && full_bones) {
+                bool ok_n = math_world_to_screen(vp, snap.neck_pos, screen_w, screen_h, &snap.screen_neck);
+                bool ok_t = math_world_to_screen(vp, snap.torso_pos, screen_w, screen_h, &snap.screen_torso);
+                bool ok_h = math_world_to_screen(vp, snap.hip_pos, screen_w, screen_h, &snap.screen_hips);
+                Vec3 sh_pos = {0}, rl_pos = {0};
+                if (!read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_SHOULDER_BONE), &sh_pos)) {
+                    sh_pos = snap.neck_pos;
+                    sh_pos.x += 0.22f;
+                }
+                if (!read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_RIGHTLEG_BONE), &rl_pos)) {
+                    rl_pos = snap.root_pos;
+                    rl_pos.x += 0.14f;
+                }
+                bool ok_s = math_world_to_screen(vp, sh_pos, screen_w, screen_h, &snap.screen_shoulder);
+                bool ok_r = math_world_to_screen(vp, rl_pos, screen_w, screen_h, &snap.screen_rleg);
+                snap.has_skeleton = (ok_n && ok_t && ok_h && ok_s && ok_r);
+            }
         }
         snap.on_screen = (ok_root && ok_head);
 

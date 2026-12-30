@@ -107,6 +107,7 @@ static AppConfig default_config(void) {
     cfg.esp_health        = true;
     cfg.esp_distance      = true;
     cfg.esp_names         = true;
+    cfg.esp_skeleton      = true;
     cfg.aim_enabled       = false; // Safe read-only ESP by default; enable in Aim tab
     cfg.aim_bone          = BONE_NECK;
     cfg.aim_fov_deg       = 12.0f;
@@ -228,7 +229,7 @@ static void start_worker_if_needed(void) {
                     uint32_t count = entity_collect_frame(
                         &ctx, player_ptrs, ptr_count, local_player_ptr,
                         has_vp ? &vp : NULL, cam_pos, screen_w, screen_h,
-                        cfg.aim_enabled, snapshots, MAX_ENTITIES
+                        (cfg.aim_enabled || cfg.esp_skeleton), snapshots, MAX_ENTITIES
                     );
                     esp_overlay_submit(snapshots, count, cfg);
                     if (has_vp && cfg.aim_enabled) {

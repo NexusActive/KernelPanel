@@ -150,7 +150,7 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
     CGFloat w = rect.size.width;
     CGFloat h = rect.size.height;
 
-    // Enemy counter pill at top-center
+    // Bold enemy counter at top-center (no box background, matching reference UI)
     uint32_t visibleCount = 0;
     if (self.entities) {
         for (uint32_t i = 0; i < self.entityCount; i++) {
@@ -158,21 +158,23 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
         }
     }
     NSString *cntText = [NSString stringWithFormat:@"%u", visibleCount];
+    NSShadow *cntShadow = [[NSShadow alloc] init];
+    cntShadow.shadowColor = [UIColor colorWithWhite:0.0 alpha:0.85];
+    cntShadow.shadowOffset = CGSizeMake(0.0, 1.0);
+    cntShadow.shadowBlurRadius = 2.0;
     NSDictionary *cntAttrs = @{
-        NSFontAttributeName: [UIFont monospacedSystemFontOfSize:13.0 weight:UIFontWeightBold],
-        NSForegroundColorAttributeName: (visibleCount > 0) ? [UIColor systemRedColor] : [UIColor whiteColor]
+        NSFontAttributeName: [UIFont systemFontOfSize:20.0 weight:UIFontWeightHeavy],
+        NSForegroundColorAttributeName: (visibleCount > 0) ? [UIColor colorWithRed:1.0 green:0.15 blue:0.15 alpha:1.0] : [UIColor whiteColor],
+        NSShadowAttributeName: cntShadow
     };
     CGSize cntSize = [cntText sizeWithAttributes:cntAttrs];
-    CGRect pillRect = CGRectMake((w - cntSize.width - 16.0) * 0.5, 28.0, cntSize.width + 16.0, cntSize.height + 6.0);
-    CGContextSetFillColorWithColor(cg, [UIColor colorWithWhite:0.0 alpha:0.55].CGColor);
-    CGContextFillRect(cg, pillRect);
-    [cntText drawAtPoint:CGPointMake(pillRect.origin.x + 8.0, pillRect.origin.y + 3.0) withAttributes:cntAttrs];
+    [cntText drawAtPoint:CGPointMake((w - cntSize.width) * 0.5, 24.0) withAttributes:cntAttrs];
 
     // Draw FOV circle when aimbot is enabled
     if (self.config.aim_enabled) {
         CGFloat fovRadius = (self.config.aim_fov_deg / 60.0f) * (h * 0.5f);
-        CGContextSetStrokeColorWithColor(cg, [UIColor colorWithWhite:1.0 alpha:0.45].CGColor);
-        CGContextSetLineWidth(cg, 1.2);
+        CGContextSetStrokeColorWithColor(cg, [UIColor colorWithWhite:1.0 alpha:0.55].CGColor);
+        CGContextSetLineWidth(cg, 1.1);
         CGContextAddEllipseInRect(cg, CGRectMake(w * 0.5 - fovRadius, h * 0.5 - fovRadius, fovRadius * 2.0, fovRadius * 2.0));
         CGContextStrokePath(cg);
     }
@@ -180,12 +182,13 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
     if (!self.entities || self.entityCount == 0) return;
 
     NSDictionary *nameAttrs = @{
-        NSFontAttributeName: [UIFont systemFontOfSize:8.5 weight:UIFontWeightMedium],
+        NSFontAttributeName: [UIFont systemFontOfSize:8.0 weight:UIFontWeightBold],
         NSForegroundColorAttributeName: [UIColor whiteColor]
     };
     NSDictionary *distAttrs = @{
-        NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:8.5 weight:UIFontWeightSemibold],
-        NSForegroundColorAttributeName: [UIColor colorWithRed:0.95 green:0.85 blue:0.35 alpha:1.0]
+        NSFontAttributeName: [UIFont monospacedDigitSystemFontOfSize:8.0 weight:UIFontWeightBold],
+        NSForegroundColorAttributeName: [UIColor whiteColor],
+        NSShadowAttributeName: cntShadow
     };
 
     for (uint32_t i = 0; i < self.entityCount; i++) {
@@ -205,25 +208,65 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
 
         if (self.config.esp_boxes) {
             CGContextSetStrokeColorWithColor(cg, boxColor.CGColor);
-            CGContextSetLineWidth(cg, 1.3);
+            CGContextSetLineWidth(cg, 1.1);
             CGContextStrokeRect(cg, CGRectMake(boxX, boxY, boxW, boxH));
+        }
+
+        if (self.config.esp_skeleton && e.has_skeleton) {
+            CGContextSetStrokeColorWithColor(cg, [UIColor colorWithRed:0.20 green:0.95 blue:0.95 alpha:0.90].CGColor);
+            CGContextSetLineWidth(cg, 1.1);
+
+            CGFloat hr = fmax(2.0, boxH * 0.075);
+            CGContextAddEllipseInRect(cg, CGRectMake(e.screen_head.x - hr, e.screen_head.y - hr, hr * 2.0, hr * 2.0));
+
+            CGContextMoveToPoint(cg, e.screen_head.x, e.screen_head.y);
+            CGContextAddLineToPoint(cg, e.screen_neck.x, e.screen_neck.y);
+            CGContextAddLineToPoint(cg, e.screen_torso.x, e.screen_torso.y);
+            CGContextAddLineToPoint(cg, e.screen_hips.x, e.screen_hips.y);
+
+            CGFloat dxSh = e.screen_shoulder.x - e.screen_neck.x;
+            CGFloat dySh = e.screen_shoulder.y - e.screen_neck.y;
+            CGPoint lSh = CGPointMake(e.screen_neck.x - dxSh, e.screen_neck.y - dySh);
+            CGPoint rSh = CGPointMake(e.screen_shoulder.x, e.screen_shoulder.y);
+            CGContextMoveToPoint(cg, lSh.x, lSh.y);
+            CGContextAddLineToPoint(cg, rSh.x, rSh.y);
+
+            CGFloat armDrop = boxH * 0.28;
+            CGContextMoveToPoint(cg, lSh.x, lSh.y);
+            CGContextAddLineToPoint(cg, lSh.x, lSh.y + armDrop);
+            CGContextMoveToPoint(cg, rSh.x, rSh.y);
+            CGContextAddLineToPoint(cg, rSh.x, rSh.y + armDrop);
+
+            CGFloat dxLeg = e.screen_rleg.x - e.screen_hips.x;
+            CGFloat dyLeg = e.screen_rleg.y - e.screen_hips.y;
+            CGContextMoveToPoint(cg, e.screen_hips.x, e.screen_hips.y);
+            CGContextAddLineToPoint(cg, e.screen_rleg.x, e.screen_rleg.y);
+            CGContextMoveToPoint(cg, e.screen_hips.x, e.screen_hips.y);
+            CGContextAddLineToPoint(cg, e.screen_hips.x - dxLeg, e.screen_hips.y + dyLeg);
+            CGContextStrokePath(cg);
+
+            CGPoint aimPt = CGPointMake(e.screen_head.x, e.screen_head.y);
+            if (self.config.aim_bone == BONE_NECK)       aimPt = CGPointMake(e.screen_neck.x, e.screen_neck.y);
+            else if (self.config.aim_bone == BONE_TORSO) aimPt = CGPointMake(e.screen_torso.x, e.screen_torso.y);
+            CGContextSetFillColorWithColor(cg, [UIColor systemYellowColor].CGColor);
+            CGContextFillEllipseInRect(cg, CGRectMake(aimPt.x - 2.2, aimPt.y - 2.2, 4.4, 4.4));
         }
 
         if (self.config.esp_lines) {
             CGContextSetStrokeColorWithColor(cg, [lineColor colorWithAlphaComponent:0.75].CGColor);
-            CGContextSetLineWidth(cg, 1.0);
-            CGContextMoveToPoint(cg, w * 0.5, 0.0);
+            CGContextSetLineWidth(cg, 0.9);
+            CGContextMoveToPoint(cg, w * 0.5, 24.0 + cntSize.height + 2.0);
             CGContextAddLineToPoint(cg, centerX, boxY);
             CGContextStrokePath(cg);
         }
 
         if (self.config.esp_health && e.max_hp > 0) {
             float hpFrac = fmaxf(0.0f, fminf(1.0f, (float)e.hp / (float)e.max_hp));
-            CGFloat barX = boxX - 5.0;
-            CGContextSetFillColorWithColor(cg, [UIColor colorWithWhite:0.0 alpha:0.6].CGColor);
-            CGContextFillRect(cg, CGRectMake(barX, boxY, 3.0, boxH));
-            CGContextSetFillColorWithColor(cg, [UIColor greenColor].CGColor);
-            CGContextFillRect(cg, CGRectMake(barX, boxY + boxH * (1.0 - hpFrac), 3.0, boxH * hpFrac));
+            CGFloat barX = boxX - 4.5;
+            CGContextSetFillColorWithColor(cg, [UIColor colorWithWhite:0.0 alpha:0.65].CGColor);
+            CGContextFillRect(cg, CGRectMake(barX, boxY, 2.5, boxH));
+            CGContextSetFillColorWithColor(cg, [UIColor colorWithRed:0.15 green:0.95 blue:0.25 alpha:1.0].CGColor);
+            CGContextFillRect(cg, CGRectMake(barX, boxY + boxH * (1.0 - hpFrac), 2.5, boxH * hpFrac));
         }
 
         if (self.config.esp_names && e.nickname[0] != '\0') {
@@ -232,11 +275,16 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
                 rawName = [[rawName substringToIndex:10] stringByAppendingString:@".."];
             }
             CGSize nSz = [rawName sizeWithAttributes:nameAttrs];
-            [rawName drawAtPoint:CGPointMake(centerX - nSz.width * 0.5, boxY - nSz.height - 2.0) withAttributes:nameAttrs];
+            CGFloat pillW = nSz.width + 8.0;
+            CGFloat pillH = nSz.height + 3.0;
+            CGRect namePill = CGRectMake(centerX - pillW * 0.5, boxY - pillH - 2.0, pillW, pillH);
+            CGContextSetFillColorWithColor(cg, [UIColor colorWithWhite:0.0 alpha:0.75].CGColor);
+            CGContextFillRect(cg, namePill);
+            [rawName drawAtPoint:CGPointMake(namePill.origin.x + 4.0, namePill.origin.y + 1.5) withAttributes:nameAttrs];
         }
 
         if (self.config.esp_distance) {
-            NSString *distStr = [NSString stringWithFormat:@"%.0fm", e.distance];
+            NSString *distStr = [NSString stringWithFormat:@"[%.0fM]", e.distance];
             CGSize dSz = [distStr sizeWithAttributes:distAttrs];
             [distStr drawAtPoint:CGPointMake(centerX - dSz.width * 0.5, boxY + boxH + 2.0) withAttributes:distAttrs];
         }
