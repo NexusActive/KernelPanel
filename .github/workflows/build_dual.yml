@@ -1,0 +1,123 @@
+name: Build Dual (TIPA + IPA)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-dual:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dual
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install toolchain (clang, lld, make, zip)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld make zip curl xz-utils libc++-dev
+
+      - name: Download iPhoneOS 16.5 SDK & ldid
+        run: |
+          curl -fsSL -o /tmp/iPhoneOS16.5.sdk.tar.xz \
+            https://github.com/theos/sdks/releases/download/master-146e41f/iPhoneOS16.5.sdk.tar.xz
+          tar -xf /tmp/iPhoneOS16.5.sdk.tar.xz -C /tmp
+          curl -fsSL -o /tmp/ldid \
+            https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_linux_x86_64
+          chmod +x /tmp/ldid
+
+      - name: Build ARM64 Legacy binary & in-game dylib
+        run: |
+          make \
+            CC=clang \
+            CXX=clang \
+            SDK=/tmp/iPhoneOS16.5.sdk \
+            ARCH="-target arm64-apple-ios14.0 -D_DARWIN_C_SOURCE" \
+            src/kernel_mem.o src/math_w2s.o src/entity_loop.o src/aim_ctrl.o src/integrity_guard.o src/esp_overlay.o src/hud_panel.o src/main.o src/dylib_entry.o
+          mkdir -p build
+          ld64.lld -arch arm64 -platform_version ios 14.0 16.5 \
+            -syslibroot /tmp/iPhoneOS16.5.sdk \
+            src/kernel_mem.o src/math_w2s.o src/entity_loop.o src/aim_ctrl.o src/integrity_guard.o src/esp_overlay.o src/hud_panel.o src/main.o \
+            -lSystem -lobjc -lc++ -lsqlite3 \
+            -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Metal -framework AVFoundation -framework Security \
+            -o build/dmetrics
+          ld64.lld -dylib -arch arm64 -platform_version ios 14.0 16.5 \
+            -syslibroot /tmp/iPhoneOS16.5.sdk \
+            -install_name @executable_path/FFVNInGame.dylib \
+            src/kernel_mem.o src/math_w2s.o src/entity_loop.o src/aim_ctrl.o src/integrity_guard.o src/esp_overlay.o src/hud_panel.o src/dylib_entry.o \
+            -lSystem -lobjc -lc++ -lsqlite3 \
+            -framework Foundation -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Metal -framework AVFoundation -framework Security \
+            -o build/FFVNInGame.dylib
+          /tmp/ldid -S build/FFVNInGame.dylib
+
+      - name: Package & sign FFVN_Legacy.tipa (Older TrollStore Devices)
+        run: |
+          mkdir -p build/legacy/Payload/DisplayMetrics.app
+          cp build/dmetrics build/legacy/Payload/DisplayMetrics.app/dmetrics
+          cp Info.plist build/legacy/Payload/DisplayMetrics.app/Info.plist
+          python3 - << 'EOF'
+          import struct, zlib
+          def make_icon(path, size):
+              rows = []
+              cx = cy = size / 2.0
+              r_outer = size * 0.34
+              r_inner = size * 0.14
+              for y in range(size):
+                  row = bytearray([0])
+                  for x in range(size):
+                      dx, dy = x - cx, y - cy
+                      d2 = dx*dx + dy*dy
+                      on_ring = abs(d2**0.5 - r_outer) < 2.5
+                      on_cross = (abs(dx) < 2.0 and r_inner < abs(dy) < r_outer + 4) or (abs(dy) < 2.0 and r_inner < abs(dx) < r_outer + 4)
+                      on_dot = d2 < (size * 0.04)**2
+                      if on_ring or on_cross or on_dot:
+                          row.extend((56, 189, 248, 255))
+                      else:
+                          row.extend((15, 23, 42, 255))
+                  rows.append(bytes(row))
+              raw = b''.join(rows)
+              def chunk(tag, data):
+                  return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+              ihdr = struct.pack('>IIBBBBB', size, size, 8, 6, 0, 0, 0)
+              png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', ihdr) + chunk(b'IDAT', zlib.compress(raw, 9)) + chunk(b'IEND', b'')
+              with open(path, 'wb') as f:
+                  f.write(png)
+          make_icon('build/legacy/Payload/DisplayMetrics.app/AppIcon60x60@2x.png', 120)
+          make_icon('build/legacy/Payload/DisplayMetrics.app/AppIcon60x60@3x.png', 180)
+          EOF
+          chmod +x build/legacy/Payload/DisplayMetrics.app/dmetrics
+          /tmp/ldid -Sentitlements.plist build/legacy/Payload/DisplayMetrics.app/dmetrics
+          (cd build/legacy && zip -r9 ../FFVN_Legacy.tipa Payload)
+
+      - name: Package & sign FFVN_Modern_iOS27.ipa (Newer iOS 26/27.2 Devices)
+        run: |
+          mkdir -p build/modern/Payload
+          cp -r mindo_base/Payload/MINDO.app build/modern/Payload/MINDO.app
+          chmod +x build/modern/Payload/MINDO.app/MINDO
+          /tmp/ldid -Smindo_entitlements.plist build/modern/Payload/MINDO.app/MINDO
+          (cd build/modern && zip -r9 ../FFVN_Modern_iOS27.ipa Payload)
+
+      - name: Upload FFVN_Legacy.tipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: FFVN_Legacy-tipa
+          path: dual/build/FFVN_Legacy.tipa
+          if-no-files-found: error
+
+      - name: Upload FFVN_Modern_iOS27.ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: FFVN_Modern_iOS27-ipa
+          path: dual/build/FFVN_Modern_iOS27.ipa
+          if-no-files-found: error
+
+      - name: Upload FFVNInGame.dylib (Dual)
+        uses: actions/upload-artifact@v4
+        with:
+          name: FFVNInGame-Dual-dylib
+          path: dual/build/FFVNInGame.dylib
+          if-no-files-found: error
