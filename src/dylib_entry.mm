@@ -4,6 +4,7 @@
 #include <mach/mach.h>
 #include <mach-o/dyld.h>
 #include <string.h>
+#include <strings.h>
 #include <stdio.h>
 #include <unistd.h>
 #include <netdb.h>
@@ -14,7 +15,7 @@
 
 #define DYLD_INTERPOSE(_replacement, _replacee) \
 __attribute__((used)) static struct { const void *replacement; const void *replacee; } _interpose_##_replacee \
-__attribute__((section("__DATA,__interpose"))) = { (const void *)(unsigned long)&_replacement, (const void *)(unsigned long)&_replacee };
+__attribute__((section("__DATA,__interpose"))) = { (const void *)(unsigned long)&_replacement, (const void *)(unsigned long)&_replacee }
 
 static bool is_blocked_telemetry_host(const char *node) {
     if (!node) return false;
