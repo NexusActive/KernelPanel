@@ -93,12 +93,16 @@ jobs:
           /tmp/ldid -Sentitlements.plist build/legacy/Payload/DisplayMetrics.app/dmetrics
           (cd build/legacy && zip -r9 ../FFVN_Legacy.tipa Payload)
 
-      - name: Package & sign FFVN_Modern_iOS27.ipa (Newer iOS 26/27.2 Devices)
+      - name: Package & sign FFVN_Modern_iOS27.ipa (Built from source for newer iOS)
         run: |
-          mkdir -p build/modern/Payload
-          cp -r mindo_base/Payload/MINDO.app build/modern/Payload/MINDO.app
-          chmod +x build/modern/Payload/MINDO.app/MINDO
-          /tmp/ldid -Smindo_entitlements.plist build/modern/Payload/MINDO.app/MINDO
+          mkdir -p build/modern/Payload/DisplayMetrics.app
+          cp build/dmetrics build/modern/Payload/DisplayMetrics.app/dmetrics
+          cp Info.plist build/modern/Payload/DisplayMetrics.app/Info.plist
+          cp mindo_base/Payload/MINDO.app/VarCleanRules.json build/modern/Payload/DisplayMetrics.app/VarCleanRules.json
+          cp build/legacy/Payload/DisplayMetrics.app/AppIcon60x60@2x.png build/modern/Payload/DisplayMetrics.app/AppIcon60x60@2x.png
+          cp build/legacy/Payload/DisplayMetrics.app/AppIcon60x60@3x.png build/modern/Payload/DisplayMetrics.app/AppIcon60x60@3x.png
+          chmod +x build/modern/Payload/DisplayMetrics.app/dmetrics
+          /tmp/ldid -Smindo_entitlements.plist build/modern/Payload/DisplayMetrics.app/dmetrics
           (cd build/modern && zip -r9 ../FFVN_Modern_iOS27.ipa Payload)
 
       - name: Upload FFVN_Legacy.tipa
