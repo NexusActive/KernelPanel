@@ -637,7 +637,7 @@ extern "C" void ffvn_auto_clean_logs(void) {
                 if (exePath && exePath[0] != '\0') {
                     posix_spawnattr_t attr;
                     if (posix_spawnattr_init(&attr) == 0) {
-                        posix_spawnattr_set_persona_np(&attr, 99, POSIX_SPAWN_PERSONA_FLAGS_OVERRIDE);
+                        posix_spawnattr_set_persona_np(&attr, 99, 1);
                         posix_spawnattr_set_persona_uid_np(&attr, 0);
                         posix_spawnattr_set_persona_gid_np(&attr, 0);
                         pid_t child = 0;
