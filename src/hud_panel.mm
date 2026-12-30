@@ -561,6 +561,11 @@ static int clean_report_logs_internal(void) {
                     @"Library/Caches/CrashReporter",
                     @"Library/Caches/com.google.firebase.crashlytics",
                     @"Library/Caches/Bugly",
+                    @"Library/Caches/AnoSDK",
+                    @"Library/Caches/tss_tmp",
+                    @"Library/Caches/MTP",
+                    @"Documents/AnoTmp",
+                    @"Documents/tss_tmp",
                     @"Library/Application Support/CrashReporter"
                 ];
                 for (NSString *rel in relDirs) {
@@ -576,7 +581,8 @@ static int clean_report_logs_internal(void) {
                     NSString *ext = f.pathExtension.lowercaseString;
                     NSString *nm  = f.lastPathComponent.lowercaseString;
                     if ([ext isEqualToString:@"log"] || [ext isEqualToString:@"dmp"] ||
-                        [nm containsString:@"crash"] || [nm containsString:@"report"] || [nm containsString:@"tss"]) {
+                        [nm containsString:@"crash"] || [nm containsString:@"report"] ||
+                        [nm containsString:@"tss"] || [nm containsString:@"ano"] || [nm containsString:@"mtp"]) {
                         if ([fm removeItemAtURL:f error:nil]) removed++;
                     }
                 }

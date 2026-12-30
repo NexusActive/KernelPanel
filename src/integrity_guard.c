@@ -29,9 +29,9 @@ uint64_t antiban_now_ms(void) {
 }
 
 bool antiban_allow_write(uint64_t now_ms, uint32_t min_interval_ms) {
-    uint32_t base_ms = (min_interval_ms < 16) ? 16 : min_interval_ms;
-    // Add 0..8ms non-periodic jitter so memory writes do not occur on a fixed timer
-    uint32_t jitter_ms = next_rand_u32() % 9U;
+    uint32_t base_ms = (min_interval_ms < 8) ? 8 : min_interval_ms;
+    // Add 0..3ms non-periodic jitter so memory writes do not occur on a fixed timer
+    uint32_t jitter_ms = next_rand_u32() % 4U;
     if (now_ms - g_last_write_ms < (uint64_t)(base_ms + jitter_ms)) {
         return false;
     }
@@ -42,8 +42,8 @@ bool antiban_allow_write(uint64_t now_ms, uint32_t min_interval_ms) {
 bool antiban_allow_target_switch(uint64_t target_ptr, uint64_t now_ms) {
     if (target_ptr != g_last_target_ptr) {
         if (g_last_target_ptr != 0) {
-            // 150-210ms human reaction pause before locking onto a new target
-            g_switch_until_ms = now_ms + 150ULL + (next_rand_u32() % 61U);
+            // 35-60ms micro-transition delay when switching targets
+            g_switch_until_ms = now_ms + 35ULL + (next_rand_u32() % 26U);
         }
         g_last_target_ptr = target_ptr;
     }

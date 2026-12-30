@@ -61,6 +61,9 @@ void aim_ctrl_tick(
     uint64_t now_ms
 ) {
     static uint64_t s_engage_ms = 0;
+    static float    s_last_fire_t = -1.0f;
+    static uint64_t s_last_fire_ms = 0;
+    static uint64_t s_last_local_ptr = 0;
 
     if (!ctx || !ctx->attached || !cfg || !cfg->aim_enabled) {
         s_engage_ms = 0;
@@ -70,8 +73,29 @@ void aim_ctrl_tick(
         s_engage_ms = 0;
         return;
     }
+    if (local_player_ptr != s_last_local_ptr) {
+        s_last_local_ptr = local_player_ptr;
+        s_last_fire_t = -1.0f;
+        s_last_fire_ms = 0;
+    }
 
-    if (cfg->aim_ads_only && !entity_read_local_is_sighting(ctx, local_player_ptr)) {
+    bool is_sighting = entity_read_local_is_sighting(ctx, local_player_ptr);
+    float fire_t = 0.0f;
+    if (kmem_read(ctx, local_player_ptr + OFF_PLAYER_LAST_FIRE_TIME, &fire_t, sizeof(float))) {
+        if (s_last_fire_t >= 0.0f && fire_t > s_last_fire_t) {
+            s_last_fire_ms = now_ms;
+        }
+        s_last_fire_t = fire_t;
+    }
+    bool is_firing = (s_last_fire_ms != 0 && (now_ms - s_last_fire_ms) < 400ULL);
+
+    // Anti-ban engage gate: only write aim rotation while scoping (ADS) or actively firing
+    if (cfg->aim_ads_only) {
+        if (!is_sighting) {
+            s_engage_ms = 0;
+            return;
+        }
+    } else if (!is_sighting && !is_firing) {
         s_engage_ms = 0;
         return;
     }
@@ -110,13 +134,16 @@ void aim_ctrl_tick(
     if (dot > 1.0f) dot = 1.0f;
     float err_deg = 2.0f * acosf(dot) * RAD2DEG;
 
-    // Always-on deadzone & sanity cap (0.15° .. 60°) to avoid anomalous snap telemetry
-    if (err_deg < 0.15f || err_deg > 60.0f) {
+    // Deadzone & sanity cap (0.25° .. 60°) to avoid redundant writes & anomalous snap telemetry
+    if (err_deg < 0.25f || err_deg > 60.0f) {
         return;
     }
 
-    float t = (cfg->aim_smooth <= 1.1f) ? 1.0f : (1.0f / cfg->aim_smooth);
-    float max_step = (cfg->max_aim_step_deg > 0.5f && cfg->max_aim_step_deg <= 25.0f) ? cfg->max_aim_step_deg : 8.0f;
+    float t = (cfg->aim_smooth <= 1.2f) ? 0.92f : (1.0f / cfg->aim_smooth);
+    float max_step = (cfg->max_aim_step_deg > 0.5f && cfg->max_aim_step_deg <= 25.0f) ? cfg->max_aim_step_deg : 16.0f;
+    if (cfg->antiban_clamping && max_step > 20.0f) {
+        max_step = 20.0f;
+    }
 
     Quat next_rot = math_nlerp_clamped(current, desired, t, max_step);
     // Always-on organic breathing sway + non-periodic micro-humanization

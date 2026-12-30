@@ -67,16 +67,16 @@ static AppConfig default_config(void) {
     cfg.esp_skeleton      = true;
     cfg.aim_enabled       = false;
     cfg.aim_bone          = BONE_NECK;
-    cfg.aim_fov_deg       = 12.0f;
-    cfg.aim_smooth        = 3.5f;
-    cfg.max_aim_step_deg  = 8.0f;
-    cfg.recoil_delay      = 0.15f;
+    cfg.aim_fov_deg       = 15.0f;
+    cfg.aim_smooth        = 1.4f;
+    cfg.max_aim_step_deg  = 16.0f;
+    cfg.recoil_delay      = 0.0f;
     cfg.skip_knocked      = true;
     cfg.skip_bots         = false;
     cfg.visible_only      = true;
     cfg.antiban_clamping  = true;
     cfg.aim_ads_only      = false;
-    cfg.write_interval_ms = 33;
+    cfg.write_interval_ms = 16;
     return cfg;
 }
 
