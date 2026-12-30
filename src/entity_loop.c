@@ -173,7 +173,9 @@ static uint64_t read_datapool_entry(const KernelContext *ctx, uint64_t player_pt
     if (pool < 0x100000ULL) return 0;
     // PRIDataPoolUnsafe stores m_Owner at +0x70; PRIDataPool stores m_Owner at +0x28
     if (out_is_unsafe) {
-        *out_is_unsafe = (kmem_read_u64(ctx, pool + 0x70) == player_ptr);
+        uint64_t owner_unsafe = kmem_read_u64(ctx, pool + 0x70);
+        uint64_t owner_safe   = kmem_read_u64(ctx, pool + 0x28);
+        *out_is_unsafe = (owner_unsafe == player_ptr) || (owner_safe != player_ptr);
     }
     uint64_t datas = kmem_read_u64(ctx, pool + OFF_DATAPOOL_DATAS);
     if (datas < 0x100000ULL) return 0;
@@ -188,13 +190,13 @@ static uint8_t read_datapool_u8(const KernelContext *ctx, uint64_t player_ptr, u
     uint64_t entry = read_datapool_entry(ctx, player_ptr, idx, &is_unsafe);
     if (!entry) return 0;
     uint8_t b = 0;
-    if (is_unsafe) {
-        uint64_t val_ptr = kmem_read_u64(ctx, entry + OFF_DATAPOOL_ENTRY_VALUE);
-        if (val_ptr >= 0x100000ULL) {
-            kmem_read(ctx, val_ptr, &b, 1);
+    uint64_t raw = kmem_read_u64(ctx, entry + OFF_DATAPOOL_ENTRY_VALUE);
+    if (is_unsafe || raw >= 0x100000000ULL) {
+        if (raw >= 0x100000ULL) {
+            kmem_read(ctx, raw, &b, 1);
         }
     } else {
-        kmem_read(ctx, entry + OFF_DATAPOOL_ENTRY_VALUE, &b, 1);
+        b = (uint8_t)(raw & 0xFFU);
     }
     return b;
 }
@@ -203,11 +205,11 @@ static int32_t read_datapool_i32(const KernelContext *ctx, uint64_t player_ptr, 
     bool is_unsafe = false;
     uint64_t entry = read_datapool_entry(ctx, player_ptr, idx, &is_unsafe);
     if (!entry) return 0;
-    if (is_unsafe) {
-        uint64_t val_ptr = kmem_read_u64(ctx, entry + OFF_DATAPOOL_ENTRY_VALUE);
-        return (val_ptr >= 0x100000ULL) ? (int32_t)kmem_read_u32(ctx, val_ptr) : 0;
+    uint64_t raw = kmem_read_u64(ctx, entry + OFF_DATAPOOL_ENTRY_VALUE);
+    if (is_unsafe || raw >= 0x100000000ULL) {
+        return (raw >= 0x100000ULL) ? (int32_t)kmem_read_u32(ctx, raw) : 0;
     }
-    return (int32_t)kmem_read_u32(ctx, entry + OFF_DATAPOOL_ENTRY_VALUE);
+    return (int32_t)(raw & 0xFFFFFFFFU);
 }
 
 bool entity_read_local_is_sighting(const KernelContext *ctx, uint64_t local_player_ptr) {
@@ -380,8 +382,10 @@ uint32_t entity_collect_frame(
     if (!ctx || !ctx->attached || !player_ptrs || !out_list) return 0;
 
     uint8_t local_team = 0;
+    int32_t local_tidx = 0;
     if (local_player_ptr >= 0x100000ULL) {
         local_team = read_datapool_u8(ctx, local_player_ptr, DATAPOOL_IDX_TEAM_ID);
+        local_tidx = (int32_t)kmem_read_u32(ctx, local_player_ptr + OFF_PLAYER_TEAM_INDEX);
     }
 
     uint32_t count = 0;
@@ -393,8 +397,10 @@ uint32_t entity_collect_frame(
         memset(&snap, 0, sizeof(snap));
         snap.player_ptr = p;
         uint8_t p_team = read_datapool_u8(ctx, p, DATAPOOL_IDX_TEAM_ID);
+        int32_t p_tidx = (int32_t)kmem_read_u32(ctx, p + OFF_PLAYER_TEAM_INDEX);
         snap.team_id = (uint32_t)p_team;
-        snap.is_teammate = (local_team >= 1 && p_team == local_team);
+        snap.is_teammate = (local_team >= 1 && p_team == local_team) ||
+                           (local_team == 0 && local_tidx > 0 && p_tidx == local_tidx);
         if (snap.is_teammate) continue;
 
         uint8_t knocked = 0, die_para = 0, is_bot = 0;
@@ -411,9 +417,6 @@ uint32_t entity_collect_frame(
         read_player_hp(ctx, p, &snap.hp, &snap.max_hp);
         if (snap.max_hp <= 0 || snap.hp <= 0) {
             snap.is_dead = true;
-            continue;
-        }
-        if (local_team >= 1 && p_team <= 0) {
             continue;
         }
 
