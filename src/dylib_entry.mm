@@ -39,7 +39,7 @@ static int hooked_getaddrinfo(const char *node, const char *service, const struc
     }
     return getaddrinfo(node, service, hints, res);
 }
-DYLD_INTERPOSE(hooked_getaddrinfo, getaddrinfo)
+DYLD_INTERPOSE(hooked_getaddrinfo, getaddrinfo);
 
 extern "C" {
 bool     entity_resolve_frame_pointers(
