@@ -103,8 +103,11 @@ static AppConfig default_config(void) {
     cfg.esp_target_line   = true;
     cfg.esp_max_dist      = 250.0f;
     cfg.aim_enabled       = false;
+    cfg.aim_client        = true;
+    cfg.aim_silent        = false;
     cfg.aim_rage          = false;
     cfg.kill_game_aa      = false;
+    cfg.antiban_max       = true;
     cfg.aim_bone          = BONE_NECK;
     cfg.aim_target_mode   = TARGET_CROSSHAIR;
     cfg.aim_fov_deg       = 15.0f;

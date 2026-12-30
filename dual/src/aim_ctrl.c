@@ -151,8 +151,9 @@ uint64_t aim_ctrl_tick(
 
     Quat desired = math_look_rotation(local_cam_pos, aim_pos);
 
+    uint64_t read_off = cfg->aim_client ? OFF_PLAYER_CURRENT_AIM_ROT : OFF_PLAYER_AIM_ROTATION_NET;
     Quat current;
-    if (!kmem_read(ctx, local_player_ptr + OFF_PLAYER_AIM_ROTATION_NET, &current, sizeof(Quat))) {
+    if (!kmem_read(ctx, local_player_ptr + read_off, &current, sizeof(Quat))) {
         return target->player_ptr;
     }
 
@@ -167,7 +168,7 @@ uint64_t aim_ctrl_tick(
 
     float t = cfg->aim_rage ? 0.96f : ((cfg->aim_smooth <= 1.2f) ? 0.92f : (1.0f / cfg->aim_smooth));
     float max_step = cfg->aim_rage ? 35.0f : ((cfg->max_aim_step_deg > 0.5f && cfg->max_aim_step_deg <= 25.0f) ? cfg->max_aim_step_deg : 16.0f);
-    if (!cfg->aim_rage && cfg->antiban_clamping && max_step > 20.0f) {
+    if (!cfg->aim_rage && (cfg->antiban_clamping || cfg->antiban_max) && max_step > 20.0f) {
         max_step = 20.0f;
     }
 
@@ -182,6 +183,13 @@ uint64_t aim_ctrl_tick(
             next_rot.x /= n; next_rot.y /= n; next_rot.z /= n; next_rot.w /= n;
         }
     }
-    kmem_write(ctx, local_player_ptr + OFF_PLAYER_AIM_ROTATION_NET, &next_rot, sizeof(Quat));
+
+    // AIM CLIENT writes local camera/aim rotation (0x1C94); AIM SILENT writes net rotation (0x68C)
+    if (cfg->aim_client) {
+        kmem_write(ctx, local_player_ptr + OFF_PLAYER_CURRENT_AIM_ROT, &next_rot, sizeof(Quat));
+    }
+    if (cfg->aim_silent || !cfg->aim_client || is_firing || is_sighting) {
+        kmem_write(ctx, local_player_ptr + OFF_PLAYER_AIM_ROTATION_NET, &next_rot, sizeof(Quat));
+    }
     return target->player_ptr;
 }

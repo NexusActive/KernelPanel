@@ -103,8 +103,11 @@ typedef struct {
     bool       esp_target_line;
     float      esp_max_dist;
     bool       aim_enabled;
+    bool       aim_client;
+    bool       aim_silent;
     bool       aim_rage;
     bool       kill_game_aa;
+    bool       antiban_max;
     TargetBone aim_bone;
     TargetMode aim_target_mode;
     float      aim_fov_deg;

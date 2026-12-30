@@ -117,8 +117,11 @@ static AppConfig default_config(void) {
     cfg.esp_target_line   = true;
     cfg.esp_max_dist      = 250.0f;
     cfg.aim_enabled       = false; // Safe read-only ESP by default; enable in Aim tab
+    cfg.aim_client        = true;
+    cfg.aim_silent        = false;
     cfg.aim_rage          = false;
     cfg.kill_game_aa      = false;
+    cfg.antiban_max       = true;
     cfg.aim_bone          = BONE_NECK;
     cfg.aim_target_mode   = TARGET_CROSSHAIR;
     cfg.aim_fov_deg       = 15.0f;
@@ -256,6 +259,9 @@ static void start_worker_if_needed(void) {
                         char sbuf[48];
                         snprintf(sbuf, sizeof(sbuf), "PID %d P:%u E:%u %s", ctx.pid, ptr_count, count, has_vp ? "CAM" : "NoCam");
                         hud_panel_set_status(sbuf, true);
+                    }
+                    if (cfg.antiban_max && (frame_tick % 300 == 0)) {
+                        ffvn_auto_clean_logs();
                     }
                     submitted = true;
                 } else {

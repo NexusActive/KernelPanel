@@ -193,6 +193,8 @@ static FFVNHUDViewController *g_hud_vc = nil;
     [self addSlider:@"ESP Distance" tag:304 min:30.0f max:450.0f val:snap.esp_max_dist to:self.espStack];
 
     [self addToggle:@"Aimbot"           tag:200 on:snap.aim_enabled  to:self.aimStack];
+    [self addToggle:@"Aim Client"       tag:206 on:snap.aim_client   to:self.aimStack];
+    [self addToggle:@"Aim Silent"       tag:207 on:snap.aim_silent   to:self.aimStack];
     [self addToggle:@"Rage Mode (Fast)" tag:204 on:snap.aim_rage     to:self.aimStack];
     [self addToggle:@"Kill Game AA"     tag:205 on:snap.kill_game_aa to:self.aimStack];
     [self addToggle:@"Visibility Check" tag:203 on:snap.visible_only to:self.aimStack];
@@ -215,6 +217,7 @@ static FFVNHUDViewController *g_hud_vc = nil;
     [self addSlider:@"Max Dist (m)"     tag:303 min:30.0f max:350.0f val:snap.aim_max_dist to:self.aimStack];
     [self addSlider:@"Recoil Delay (s)" tag:302 min:0.0f  max:1.0f   val:snap.recoil_delay to:self.aimStack];
 
+    [self addToggle:@"AntiBan Max"         tag:405 on:snap.antiban_max            to:self.guardStack];
     [self addToggle:@"Hide Screenshot/Rec" tag:404 on:snap.hide_screenshot        to:self.guardStack];
     [self addToggle:@"Aim on Scope Only"   tag:403 on:snap.aim_ads_only           to:self.guardStack];
     [self addSlider:@"Write Interval (ms)" tag:401 min:16.0f max:150.0f val:(float)snap.write_interval_ms to:self.guardStack];
@@ -413,8 +416,11 @@ static FFVNHUDViewController *g_hud_vc = nil;
         case 203: g_cfg.visible_only     = sw.on; break;
         case 204: g_cfg.aim_rage         = sw.on; break;
         case 205: g_cfg.kill_game_aa     = sw.on; break;
+        case 206: g_cfg.aim_client       = sw.on; break;
+        case 207: g_cfg.aim_silent       = sw.on; break;
         case 403: g_cfg.aim_ads_only     = sw.on; break;
         case 404: g_cfg.hide_screenshot  = sw.on; break;
+        case 405: g_cfg.antiban_max      = sw.on; break;
         default: break;
     }
     pthread_mutex_unlock(&g_cfg_lock);
