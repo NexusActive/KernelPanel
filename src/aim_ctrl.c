@@ -34,8 +34,11 @@ static const EntitySnapshot *select_best_target(
         if (cfg->skip_bots && e->is_bot) continue;
         if (cfg->visible_only && !e->is_visible) continue;
 
-        float dx = e->screen_head.x - cx;
-        float dy = e->screen_head.y - cy;
+        Vec2 bone_pt = e->screen_head;
+        if (cfg->aim_bone == BONE_NECK && e->has_skeleton)       bone_pt = e->screen_neck;
+        else if (cfg->aim_bone == BONE_TORSO && e->has_skeleton) bone_pt = e->screen_torso;
+        float dx = bone_pt.x - cx;
+        float dy = bone_pt.y - cy;
         float px_dist = sqrtf(dx * dx + dy * dy);
 
         if (px_dist <= max_px_dist && px_dist < best_score) {
@@ -107,13 +110,13 @@ void aim_ctrl_tick(
     if (dot > 1.0f) dot = 1.0f;
     float err_deg = 2.0f * acosf(dot) * RAD2DEG;
 
-    // Always-on deadzone & sanity cap (0.50° .. 35°) to avoid anomalous snap telemetry
-    if (err_deg < 0.50f || err_deg > 35.0f) {
+    // Always-on deadzone & sanity cap (0.15° .. 60°) to avoid anomalous snap telemetry
+    if (err_deg < 0.15f || err_deg > 60.0f) {
         return;
     }
 
     float t = (cfg->aim_smooth <= 1.1f) ? 1.0f : (1.0f / cfg->aim_smooth);
-    float max_step = (cfg->max_aim_step_deg > 0.5f && cfg->max_aim_step_deg <= 15.0f) ? cfg->max_aim_step_deg : 6.0f;
+    float max_step = (cfg->max_aim_step_deg > 0.5f && cfg->max_aim_step_deg <= 25.0f) ? cfg->max_aim_step_deg : 8.0f;
 
     Quat next_rot = math_nlerp_clamped(current, desired, t, max_step);
     // Always-on organic breathing sway + non-periodic micro-humanization

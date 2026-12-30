@@ -118,7 +118,7 @@ static AppConfig default_config(void) {
     cfg.skip_bots         = false;
     cfg.visible_only      = true;
     cfg.antiban_clamping  = true;
-    cfg.aim_ads_only      = true;
+    cfg.aim_ads_only      = false;
     cfg.write_interval_ms = 33;
     return cfg;
 }

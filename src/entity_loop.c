@@ -77,6 +77,199 @@ static bool read_transform_pos(const KernelContext *ctx, uint64_t transform_obj,
     return read_native_transform_pos(ctx, tf_native, out_pos);
 }
 
+static bool eval_hier_node_pos(
+    const KernelContext *ctx,
+    uint64_t local_tfs,
+    uint64_t parents,
+    int32_t base_idx,
+    const int32_t *par_cache,
+    int32_t par_cache_len,
+    int32_t index,
+    Vec3 *out_pos
+) {
+    if (local_tfs < 0x100000ULL || parents < 0x100000ULL || index < 0 || index > 65536 || !out_pos) return false;
+
+    UnityTrsX trs;
+    if (!kmem_read(ctx, local_tfs + (uint64_t)index * UNITY_TRSX_STRIDE, &trs, sizeof(trs))) {
+        return false;
+    }
+
+    Vec3 pos = { trs.tx, trs.ty, trs.tz };
+    int32_t cur = index;
+    for (int hop = 0; hop < 64; hop++) {
+        int32_t parent = -1;
+        if (par_cache && cur >= base_idx && cur < base_idx + par_cache_len) {
+            parent = par_cache[cur - base_idx];
+        } else if (!kmem_read(ctx, parents + (uint64_t)cur * sizeof(int32_t), &parent, sizeof(parent))) {
+            break;
+        }
+        if (parent < 0 || parent > 65536 || parent == cur) {
+            break;
+        }
+        UnityTrsX p_trs;
+        if (!kmem_read(ctx, local_tfs + (uint64_t)parent * UNITY_TRSX_STRIDE, &p_trs, sizeof(p_trs))) {
+            break;
+        }
+        pos.x *= p_trs.sx;
+        pos.y *= p_trs.sy;
+        pos.z *= p_trs.sz;
+        pos = rotate_vec3_by_quat(p_trs.qx, p_trs.qy, p_trs.qz, p_trs.qw, pos);
+        pos.x += p_trs.tx;
+        pos.y += p_trs.ty;
+        pos.z += p_trs.tz;
+        cur = parent;
+    }
+
+    *out_pos = pos;
+    return true;
+}
+
+static int32_t find_first_child(const int32_t *par, int32_t base_idx, int32_t len, int32_t parent_idx, int32_t excl1, int32_t excl2) {
+    for (int32_t off = 0; off < len; off++) {
+        int32_t idx = base_idx + off;
+        if (idx == excl1 || idx == excl2) continue;
+        if (par[off] == parent_idx) return idx;
+    }
+    return -1;
+}
+
+static bool collect_skeleton_from_hierarchy(
+    const KernelContext *ctx,
+    uint64_t head_tf_obj,
+    uint64_t hip_tf_obj,
+    const Matrix4x4 *vp,
+    float screen_w,
+    float screen_h,
+    EntitySnapshot *snap
+) {
+    if (head_tf_obj < 0x100000ULL || hip_tf_obj < 0x100000ULL || !vp || !snap) return false;
+    uint64_t head_native = kmem_read_u64(ctx, head_tf_obj + OFF_UNITY_TF_INTERNAL_PTR);
+    uint64_t hip_native  = kmem_read_u64(ctx, hip_tf_obj + OFF_UNITY_TF_INTERNAL_PTR);
+    if (head_native < 0x100000ULL || hip_native < 0x100000ULL) return false;
+
+    uint64_t head_hier = kmem_read_u64(ctx, head_native + OFF_UNITY_TF_HIERARCHY);
+    uint64_t hip_hier  = kmem_read_u64(ctx, hip_native + OFF_UNITY_TF_HIERARCHY);
+    int32_t  head_idx  = (int32_t)kmem_read_u32(ctx, head_native + OFF_UNITY_TF_INDEX);
+    int32_t  hip_idx   = (int32_t)kmem_read_u32(ctx, hip_native + OFF_UNITY_TF_INDEX);
+    if (head_hier < 0x100000ULL || head_hier != hip_hier) return false;
+    if (hip_idx < 0 || head_idx <= hip_idx || (head_idx - hip_idx) >= 96) return false;
+
+    uint64_t local_tfs = kmem_read_u64(ctx, head_hier + OFF_UNITY_HIER_LOCAL_TFS);
+    uint64_t parents   = kmem_read_u64(ctx, head_hier + OFF_UNITY_HIER_PARENTS);
+    if (local_tfs < 0x100000ULL || parents < 0x100000ULL) return false;
+
+    int32_t par[96];
+    if (!kmem_read(ctx, parents + (uint64_t)hip_idx * sizeof(int32_t), par, sizeof(par))) {
+        return false;
+    }
+
+    // Walk up from head_idx to hip_idx to identify neck, chest, and spine root
+    int32_t chain[16];
+    int chain_len = 0;
+    int32_t cur = head_idx;
+    while (cur >= hip_idx && cur < hip_idx + 96 && chain_len < 16) {
+        chain[chain_len++] = cur;
+        if (cur == hip_idx) break;
+        cur = par[cur - hip_idx];
+    }
+    if (chain_len < 3 || chain[chain_len - 1] != hip_idx) return false;
+
+    int32_t neck_idx  = chain[1];
+    int32_t chest_idx = (chain_len >= 4) ? chain[2] : chain[1];
+    int32_t spine_root_child = chain[chain_len - 2]; // direct child of hip_idx on spine
+
+    // Find up to 2 arm roots under chest_idx (or neck_idx if chest has < 2 arm children)
+    int32_t arm_parent = chest_idx;
+    int32_t arm_roots[2] = { -1, -1 };
+    int arm_cnt = 0;
+    for (int32_t off = 0; off < 96 && arm_cnt < 2; off++) {
+        int32_t idx = hip_idx + off;
+        if (idx == neck_idx || idx == head_idx) continue;
+        if (par[off] == chest_idx) arm_roots[arm_cnt++] = idx;
+    }
+    if (arm_cnt < 2 && neck_idx != chest_idx) {
+        arm_parent = neck_idx;
+        arm_cnt = 0;
+        for (int32_t off = 0; off < 96 && arm_cnt < 2; off++) {
+            int32_t idx = hip_idx + off;
+            if (idx == head_idx) continue;
+            if (par[off] == neck_idx) arm_roots[arm_cnt++] = idx;
+        }
+    }
+
+    // Find up to 2 leg roots under hip_idx (excluding spine_root_child)
+    int32_t leg_roots[2] = { -1, -1 };
+    int leg_cnt = 0;
+    for (int32_t off = 0; off < 96 && leg_cnt < 2; off++) {
+        int32_t idx = hip_idx + off;
+        if (idx == spine_root_child) continue;
+        if (par[off] == hip_idx) leg_roots[leg_cnt++] = idx;
+    }
+    if (arm_cnt < 2 || leg_cnt < 2) return false;
+
+    // Resolve arm chains: Clavicle -> UpperArm -> ForeArm -> Hand (or UpperArm -> ForeArm -> Hand)
+    int32_t arm_j[2][3];
+    for (int a = 0; a < 2; a++) {
+        int32_t c0 = arm_roots[a];
+        int32_t c1 = find_first_child(par, hip_idx, 96, c0, -1, -1);
+        int32_t c2 = (c1 >= 0) ? find_first_child(par, hip_idx, 96, c1, -1, -1) : -1;
+        int32_t c3 = (c2 >= 0) ? find_first_child(par, hip_idx, 96, c2, -1, -1) : -1;
+        if (c3 >= 0) {
+            arm_j[a][0] = c1; arm_j[a][1] = c2; arm_j[a][2] = c3;
+        } else {
+            arm_j[a][0] = c0; arm_j[a][1] = (c1 >= 0) ? c1 : c0; arm_j[a][2] = (c2 >= 0) ? c2 : arm_j[a][1];
+        }
+    }
+
+    // Resolve leg chains: Thigh -> Calf (knee) -> Foot
+    int32_t leg_j[2][2];
+    for (int l = 0; l < 2; l++) {
+        int32_t l0 = leg_roots[l];
+        int32_t l1 = find_first_child(par, hip_idx, 96, l0, -1, -1);
+        int32_t l2 = (l1 >= 0) ? find_first_child(par, hip_idx, 96, l1, -1, -1) : -1;
+        leg_j[l][0] = (l1 >= 0) ? l1 : l0;
+        leg_j[l][1] = (l2 >= 0) ? l2 : leg_j[l][0];
+    }
+
+    Vec3 p_neck, p_chest, p_hip;
+    if (!eval_hier_node_pos(ctx, local_tfs, parents, hip_idx, par, 96, neck_idx, &p_neck)) return false;
+    if (!eval_hier_node_pos(ctx, local_tfs, parents, hip_idx, par, 96, arm_parent, &p_chest)) return false;
+    if (!eval_hier_node_pos(ctx, local_tfs, parents, hip_idx, par, 96, hip_idx, &p_hip)) return false;
+
+    snap->neck_pos  = p_neck;
+    snap->torso_pos = p_chest;
+    snap->hip_pos   = p_hip;
+
+    bool ok = math_world_to_screen(vp, p_neck, screen_w, screen_h, &snap->screen_neck) &&
+              math_world_to_screen(vp, p_chest, screen_w, screen_h, &snap->screen_torso) &&
+              math_world_to_screen(vp, p_hip, screen_w, screen_h, &snap->screen_hips);
+
+    Vec2 *arm_out[2][3] = {
+        { &snap->screen_l_shoulder, &snap->screen_l_elbow, &snap->screen_l_hand },
+        { &snap->screen_r_shoulder, &snap->screen_r_elbow, &snap->screen_r_hand }
+    };
+    for (int a = 0; a < 2 && ok; a++) {
+        for (int k = 0; k < 3 && ok; k++) {
+            Vec3 wp;
+            ok = eval_hier_node_pos(ctx, local_tfs, parents, hip_idx, par, 96, arm_j[a][k], &wp) &&
+                 math_world_to_screen(vp, wp, screen_w, screen_h, arm_out[a][k]);
+        }
+    }
+
+    Vec2 *leg_out[2][2] = {
+        { &snap->screen_l_knee, &snap->screen_l_foot },
+        { &snap->screen_r_knee, &snap->screen_r_foot }
+    };
+    for (int l = 0; l < 2 && ok; l++) {
+        for (int k = 0; k < 2 && ok; k++) {
+            Vec3 wp;
+            ok = eval_hier_node_pos(ctx, local_tfs, parents, hip_idx, par, 96, leg_j[l][k], &wp) &&
+                 math_world_to_screen(vp, wp, screen_w, screen_h, leg_out[l][k]);
+        }
+    }
+    return ok;
+}
+
 static bool read_transform_node_pos(const KernelContext *ctx, uint64_t node_ptr, Vec3 *out_pos) {
     if (node_ptr < 0x100000ULL || !out_pos) return false;
     uint64_t tf_obj = kmem_read_u64(ctx, node_ptr + OFF_TRANSFORM_NODE_TF);
@@ -425,17 +618,28 @@ uint32_t entity_collect_frame(
             if (!read_transform_pos(ctx, tf_obj, &snap.root_pos)) continue;
         }
 
-        // Skeletal bone lookup: Head (0xA98 -> 0x720); only read Spine/Hips when Aim is active
-        bool got_head = read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_HEAD_BONE), &snap.head_pos) ||
-                        read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_HEAD_NODE), &snap.head_pos);
+        // Skeletal bone lookup: Head (0xA98 -> 0x720) & Hip (0xAA0 -> 0x728)
+        uint64_t head_node = kmem_read_u64(ctx, p + OFF_PLAYER_HEAD_BONE);
+        uint64_t head_tf_obj = (head_node >= 0x100000ULL) ? kmem_read_u64(ctx, head_node + OFF_TRANSFORM_NODE_TF) : 0;
+        if (head_tf_obj < 0x100000ULL) {
+            uint64_t h2 = kmem_read_u64(ctx, p + OFF_PLAYER_HEAD_NODE);
+            head_tf_obj = (h2 >= 0x100000ULL) ? kmem_read_u64(ctx, h2 + OFF_TRANSFORM_NODE_TF) : 0;
+        }
+        bool got_head = read_transform_pos(ctx, head_tf_obj, &snap.head_pos);
         if (!got_head) {
             snap.head_pos = snap.root_pos;
             snap.head_pos.y += snap.is_knocked ? 0.55f : 1.62f;
         }
 
+        uint64_t hip_tf_obj = 0;
         if (full_bones) {
-            bool got_hip = read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_HIPS_BONE), &snap.hip_pos) ||
-                           read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_HIP_NODE), &snap.hip_pos);
+            uint64_t hip_node = kmem_read_u64(ctx, p + OFF_PLAYER_HIPS_BONE);
+            hip_tf_obj = (hip_node >= 0x100000ULL) ? kmem_read_u64(ctx, hip_node + OFF_TRANSFORM_NODE_TF) : 0;
+            if (hip_tf_obj < 0x100000ULL) {
+                uint64_t h2 = kmem_read_u64(ctx, p + OFF_PLAYER_HIP_NODE);
+                hip_tf_obj = (h2 >= 0x100000ULL) ? kmem_read_u64(ctx, h2 + OFF_TRANSFORM_NODE_TF) : 0;
+            }
+            bool got_hip = read_transform_pos(ctx, hip_tf_obj, &snap.hip_pos);
             if (!got_hip) {
                 snap.hip_pos = snap.root_pos;
                 snap.hip_pos.y += snap.is_knocked ? 0.30f : 0.95f;
@@ -464,21 +668,25 @@ uint32_t entity_collect_frame(
             ok_root = math_world_to_screen(vp, snap.root_pos, screen_w, screen_h, &snap.screen_root);
             ok_head = math_world_to_screen(vp, snap.head_pos, screen_w, screen_h, &snap.screen_head);
             if (ok_root && ok_head && full_bones) {
-                bool ok_n = math_world_to_screen(vp, snap.neck_pos, screen_w, screen_h, &snap.screen_neck);
-                bool ok_t = math_world_to_screen(vp, snap.torso_pos, screen_w, screen_h, &snap.screen_torso);
-                bool ok_h = math_world_to_screen(vp, snap.hip_pos, screen_w, screen_h, &snap.screen_hips);
-                Vec3 sh_pos = {0}, rl_pos = {0};
-                if (!read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_SHOULDER_BONE), &sh_pos)) {
-                    sh_pos = snap.neck_pos;
-                    sh_pos.x += 0.22f;
+                snap.has_skeleton = collect_skeleton_from_hierarchy(
+                    ctx, head_tf_obj, hip_tf_obj, vp, screen_w, screen_h, &snap
+                );
+                if (!snap.has_skeleton) {
+                    bool ok_n = math_world_to_screen(vp, snap.neck_pos, screen_w, screen_h, &snap.screen_neck);
+                    bool ok_t = math_world_to_screen(vp, snap.torso_pos, screen_w, screen_h, &snap.screen_torso);
+                    bool ok_h = math_world_to_screen(vp, snap.hip_pos, screen_w, screen_h, &snap.screen_hips);
+                    snap.screen_l_shoulder = snap.screen_neck;
+                    snap.screen_r_shoulder = snap.screen_neck;
+                    snap.screen_l_elbow = snap.screen_torso;
+                    snap.screen_r_elbow = snap.screen_torso;
+                    snap.screen_l_hand = snap.screen_torso;
+                    snap.screen_r_hand = snap.screen_torso;
+                    snap.screen_l_knee = snap.screen_hips;
+                    snap.screen_r_knee = snap.screen_hips;
+                    snap.screen_l_foot = snap.screen_root;
+                    snap.screen_r_foot = snap.screen_root;
+                    snap.has_skeleton = (ok_n && ok_t && ok_h);
                 }
-                if (!read_transform_node_pos(ctx, kmem_read_u64(ctx, p + OFF_PLAYER_RIGHTLEG_BONE), &rl_pos)) {
-                    rl_pos = snap.root_pos;
-                    rl_pos.x += 0.14f;
-                }
-                bool ok_s = math_world_to_screen(vp, sh_pos, screen_w, screen_h, &snap.screen_shoulder);
-                bool ok_r = math_world_to_screen(vp, rl_pos, screen_w, screen_h, &snap.screen_rleg);
-                snap.has_skeleton = (ok_n && ok_t && ok_h && ok_s && ok_r);
             }
         }
         snap.on_screen = (ok_root && ok_head);

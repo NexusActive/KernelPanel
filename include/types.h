@@ -62,8 +62,16 @@ typedef struct {
     Vec2     screen_neck;
     Vec2     screen_torso;
     Vec2     screen_hips;
-    Vec2     screen_shoulder;
-    Vec2     screen_rleg;
+    Vec2     screen_l_shoulder;
+    Vec2     screen_l_elbow;
+    Vec2     screen_l_hand;
+    Vec2     screen_r_shoulder;
+    Vec2     screen_r_elbow;
+    Vec2     screen_r_hand;
+    Vec2     screen_l_knee;
+    Vec2     screen_l_foot;
+    Vec2     screen_r_knee;
+    Vec2     screen_r_foot;
     bool     has_skeleton;
     bool     on_screen;
     float    distance;

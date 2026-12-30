@@ -214,35 +214,38 @@ extern "C" void ffvn_host_window_systemwide(UIWindow *window, double level) {
 
         if (self.config.esp_skeleton && e.has_skeleton) {
             CGContextSetStrokeColorWithColor(cg, [UIColor colorWithRed:0.20 green:0.95 blue:0.95 alpha:0.90].CGColor);
-            CGContextSetLineWidth(cg, 1.1);
+            CGContextSetLineWidth(cg, 1.15);
 
             CGFloat hr = fmax(2.0, boxH * 0.075);
             CGContextAddEllipseInRect(cg, CGRectMake(e.screen_head.x - hr, e.screen_head.y - hr, hr * 2.0, hr * 2.0));
 
+            // Spine: Head -> Neck -> Chest -> Hips
             CGContextMoveToPoint(cg, e.screen_head.x, e.screen_head.y);
             CGContextAddLineToPoint(cg, e.screen_neck.x, e.screen_neck.y);
             CGContextAddLineToPoint(cg, e.screen_torso.x, e.screen_torso.y);
             CGContextAddLineToPoint(cg, e.screen_hips.x, e.screen_hips.y);
 
-            CGFloat dxSh = e.screen_shoulder.x - e.screen_neck.x;
-            CGFloat dySh = e.screen_shoulder.y - e.screen_neck.y;
-            CGPoint lSh = CGPointMake(e.screen_neck.x - dxSh, e.screen_neck.y - dySh);
-            CGPoint rSh = CGPointMake(e.screen_shoulder.x, e.screen_shoulder.y);
-            CGContextMoveToPoint(cg, lSh.x, lSh.y);
-            CGContextAddLineToPoint(cg, rSh.x, rSh.y);
+            // Left arm: Chest -> L_Shoulder -> L_Elbow -> L_Hand
+            CGContextMoveToPoint(cg, e.screen_torso.x, e.screen_torso.y);
+            CGContextAddLineToPoint(cg, e.screen_l_shoulder.x, e.screen_l_shoulder.y);
+            CGContextAddLineToPoint(cg, e.screen_l_elbow.x, e.screen_l_elbow.y);
+            CGContextAddLineToPoint(cg, e.screen_l_hand.x, e.screen_l_hand.y);
 
-            CGFloat armDrop = boxH * 0.28;
-            CGContextMoveToPoint(cg, lSh.x, lSh.y);
-            CGContextAddLineToPoint(cg, lSh.x, lSh.y + armDrop);
-            CGContextMoveToPoint(cg, rSh.x, rSh.y);
-            CGContextAddLineToPoint(cg, rSh.x, rSh.y + armDrop);
+            // Right arm: Chest -> R_Shoulder -> R_Elbow -> R_Hand
+            CGContextMoveToPoint(cg, e.screen_torso.x, e.screen_torso.y);
+            CGContextAddLineToPoint(cg, e.screen_r_shoulder.x, e.screen_r_shoulder.y);
+            CGContextAddLineToPoint(cg, e.screen_r_elbow.x, e.screen_r_elbow.y);
+            CGContextAddLineToPoint(cg, e.screen_r_hand.x, e.screen_r_hand.y);
 
-            CGFloat dxLeg = e.screen_rleg.x - e.screen_hips.x;
-            CGFloat dyLeg = e.screen_rleg.y - e.screen_hips.y;
+            // Left leg: Hips -> L_Knee -> L_Foot
             CGContextMoveToPoint(cg, e.screen_hips.x, e.screen_hips.y);
-            CGContextAddLineToPoint(cg, e.screen_rleg.x, e.screen_rleg.y);
+            CGContextAddLineToPoint(cg, e.screen_l_knee.x, e.screen_l_knee.y);
+            CGContextAddLineToPoint(cg, e.screen_l_foot.x, e.screen_l_foot.y);
+
+            // Right leg: Hips -> R_Knee -> R_Foot
             CGContextMoveToPoint(cg, e.screen_hips.x, e.screen_hips.y);
-            CGContextAddLineToPoint(cg, e.screen_hips.x - dxLeg, e.screen_hips.y + dyLeg);
+            CGContextAddLineToPoint(cg, e.screen_r_knee.x, e.screen_r_knee.y);
+            CGContextAddLineToPoint(cg, e.screen_r_foot.x, e.screen_r_foot.y);
             CGContextStrokePath(cg);
 
             CGPoint aimPt = CGPointMake(e.screen_head.x, e.screen_head.y);
